@@ -25,10 +25,10 @@ powershell -File start.ps1 -Dev       # hot reload while working on the code
 
 Anywhere else: `docker compose up -d --build`, then open http://localhost:3110.
 
-The first start creates an empty database and applies the schema. Everything is published on
-127.0.0.1 only: the app on 3110, dna-api on 8010, Postgres on 5434. Set `COGNATE_APP_PORT`,
-`COGNATE_API_PORT` or `COGNATE_DB_PORT` to move one. `docker compose down` stops it all and
-keeps the data, which lives in the Docker volume `cognate_pgdata`. `docker compose
+The first start creates an empty database and applies the schema. The app is published on
+127.0.0.1:3110 only; with `-Dev`, dna-api (8010) and Postgres (5434) are too. Set
+`COGNATE_APP_PORT`, `COGNATE_API_PORT` or `COGNATE_DB_PORT` to move one. `docker compose down`
+stops it all and keeps the data, which lives in the Docker volume `cognate_pgdata`. `docker compose
 down -v` deletes that volume, and your tree with it.
 
 ## Start a tree

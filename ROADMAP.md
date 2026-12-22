@@ -10,9 +10,8 @@
   does keep copies, so ask in the WikiTree Apps group before sharing it.
 - [ ] **Backups.** People will enter family data that exists nowhere else, so they need a backup
   and a way to restore it that don't involve a terminal.
-- [ ] **Lock down the local API.** dna-api has no login and answers any `Host` header, so a
-  malicious web page could reach it through the browser. Check the host and require a secret
-  that only the app knows. The app's own pages need the same check.
+- [x] **Lock down the local API.** dna-api and tree-app refuse requests from other web pages, and
+  the desktop app's answer only its own window.
 - [x] **Undo.** Anything added, edited, merged or deleted can be undone for 90 days, right after it
   or from Recent changes. Segment uploads can't be yet.
 
@@ -20,7 +19,8 @@
 
 - [x] Windows desktop app, with no Docker to install ([desktop](desktop)).
 - [x] An icon of its own.
-- [ ] Publish it without the "Windows protected your PC" warning (Microsoft Store).
+- [ ] Publish it without the "Windows protected your PC" warning, in the Microsoft Store.
+  What is ready and what is left is in [desktop/store](desktop/store/README.md).
 - [ ] Mac version (needs an Apple Developer membership and someone with a Mac to test it).
 
 ## Later

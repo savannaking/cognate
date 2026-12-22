@@ -17,6 +17,10 @@ python -m venv .venv
 Settings are environment variables, listed in [`dna_api/config.py`](dna_api/config.py). Most
 responses are CSV; send `Accept: application/json` for a JSON array of objects instead.
 
+It has no login, so [`dna_api/guard.py`](dna_api/guard.py) refuses what a web page in someone's
+browser could send: a request to any name but this computer's, or one a browser says came from
+another page. In the desktop app every request also needs a secret made up at that start.
+
 ## People as one tree
 
 The `wikitree` schema holds the WikiTree data (`person`, `marriage`, categories), the private

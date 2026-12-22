@@ -15,6 +15,10 @@ info:
     objects, one per row, keyed by the header, every value a string ("" for a blank cell).
     planComparisons returns JSON instead of its text in that case.
 
+    There is no login. Any request can be refused with a 403: when it is addressed to a name other
+    than this computer's, when a browser says another web page sent it, or, in the desktop app, when
+    it doesn't have the secret the app made up at this start (`x-cognate-secret`).
+
 servers:
   - url: http://127.0.0.1:8010
     description: Local only.

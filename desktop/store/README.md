@@ -6,7 +6,7 @@ Developer Agreement 8.10. Nothing has been submitted.
 ## Before submitting
 
 - [ ] WikiTree has answered about keeping copies ([ROADMAP](../../ROADMAP.md)).
-- [ ] Backups and the local API lockdown are in.
+- [ ] Backups are in.
 - [ ] The repository is public: the listing and the AGPL both promise the source code.
 - [ ] The app has a link to its source code and license.
 - [ ] `version` in `package.json` is 1.0.0 or higher. The Store refuses packages starting with 0.

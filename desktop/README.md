@@ -6,10 +6,13 @@ cognate as an ordinary Windows app: an installer, a window, and no Docker. It ru
 `src/main.js` is the Electron window. `src/backend.js` starts Postgres, applies any new
 changesets (`backend/migrate.py`, which reads the same files as Liquibase), then starts dna-api
 (`backend/serve.py`) and tree-app, and stops them all when the window closes. Everything
-listens on 127.0.0.1 only, on ports that are free at the time.
+listens on 127.0.0.1 only, on ports that are free at the time. Each start makes up two secrets:
+dna-api answers only tree-app, and tree-app (`tree-app/proxy.ts`) only the app's own window, so its
+address shows nothing in a browser. A program running as the same Windows user can still read
+the data folder.
 
 The family tree is in `cognate-data` in the person's own folder (`%USERPROFILE%`), apart from the Docker setup's.
-It was in `%LOCALAPPDATA%` up to 0.6.0, and is moved from there. A Store app gets a private copy of AppData that
+It was in `%LOCALAPPDATA%` up to 0.7.0, and is moved from there. A Store app gets a private copy of AppData that
 Windows deletes with the app, so the tree must not be in it. Updating
 and uninstalling leave it alone. `logs\` in there has what each program said in the latest start.
 `COGNATE_DATA_DIR` puts it somewhere else.
