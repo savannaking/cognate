@@ -54,7 +54,7 @@ describes the files `importSegments` reads.
 For one person entered twice: a private profile merged into the one that stays, which can be
 private or from WikiTree (two WikiTree profiles are merged on WikiTree). `previewMerge` shows
 both sides; `mergePeople` refuses until each real disagreement is decided with `take=` or
-`keep=`, then `dna.merge_people` (db/changes/0009) moves everything in one transaction and
+`keep=`, then `dna.merge_people` (db/changes/0009, replaced in 0011) moves everything in one transaction and
 keeps every row it changed, as it was, in `dna.person_merges`.
 
 ## Which copy a segment sits on, from the comparisons that found nothing

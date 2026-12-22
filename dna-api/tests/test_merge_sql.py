@@ -1,4 +1,4 @@
-"""dna.merge_people (db/changes/0009_person_merges.sql) run against a real, empty database
+"""dna.merge_people (db/changes/0009_person_merges.sql, as replaced in 0011) run against a real, empty database
 built from the changesets. Skipped unless DNA_TEST_DATABASE_URL names one that may be
 written to freely (never the real tree database): each test runs in a transaction that is
 rolled back.
@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="DNA_TEST_DATABASE_URL not set")
 
 # WikiTree data with a father (Dad-1) and his son (Son-2, whose real profile has just been made);
 # privately, the placeholder Son-0001 made before Son-2 was found, with a kit, a tag, a
-# category, an estimate, a reconstruction, a tree check and a private child (Kid-0001);
+# category, a reconstruction, a tree check and a private child (Kid-0001);
 # a private sibling Sis-0001 with her own kit, whose tree check names Son-0001.
 SETUP = """
 INSERT INTO wikitree.person (id, wikitree_id, given_names, last_name_birth, gender, is_living,
@@ -46,8 +46,6 @@ INSERT INTO dna.ancestor_categories (private_id, category, fraction)
 SELECT id, 'Origin A', 0.5 FROM wikitree.tree_private WHERE wikitree_id = 'Son-0001'
 UNION ALL SELECT id, 'Maternal', NULL FROM wikitree.tree_private WHERE wikitree_id = 'Son-0001'
 UNION ALL SELECT id, 'Origin A', 0.25 FROM wikitree.tree_private WHERE wikitree_id = 'Other-0001';
-INSERT INTO dna.ethnicity_estimates (private_id, source, data)
-SELECT id, 'Ancestry', '[]' FROM wikitree.tree_private WHERE wikitree_id = 'Son-0001';
 INSERT INTO dna.reconstructions (private_id, min_cm)
 SELECT id, 7 FROM wikitree.tree_private WHERE wikitree_id = 'Son-0001';
 INSERT INTO dna.tree_checks (tree_check_id, private_id, min_cm, reps, tail)
@@ -82,7 +80,7 @@ def merge(db, dup, surv, choices=None):
 def test_private_into_wikitree_moves_everything(db):
     out = merge(db, "Son-0001", "Son-2", {"override": None})
     assert out["kits"] == 1 and out["tags"] == 2 and out["categories"] == 2
-    assert out["ethnicity_estimates"] == 1 and out["reconstructions_moved"] == 1
+    assert out["reconstructions_moved"] == 1
     assert out["tree_check_pairs"] == 1 and out["private_children"] == 1
     assert out["documented_ties"] == 1
     # the kit, and so its match and segment, now belong to Son-2 in the WikiTree data
