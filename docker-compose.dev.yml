@@ -2,7 +2,16 @@
 # `next dev` on the source folder instead of the production build, so an edit shows up
 # without rebuilding. node_modules and the dev build folder stay inside the container
 # (anonymous volumes), so the Windows node_modules in the folder are never used or touched.
+#
+# It also publishes dna-api and the database, on 127.0.0.1. The database's password is in this
+# repo, so any program on the computer can read the tree while this runs.
 services:
+  db:
+    ports:
+      - "127.0.0.1:${COGNATE_DB_PORT:-5434}:5432"
+  api:
+    ports:
+      - "127.0.0.1:${COGNATE_API_PORT:-8010}:8010"
   app:
     build:
       context: ./tree-app

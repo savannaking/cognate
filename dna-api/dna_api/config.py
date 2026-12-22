@@ -11,6 +11,10 @@ DNA_API_WIKITREE_URL  the WikiTree API that people who have died are fetched fro
                       (default https://api.wikitree.com/api.php; set but empty: nothing is fetched)
 DNA_API_CHANGES_DIR   the folder with the database's changesets, which restoring a backup needs
                       (default: db/changes beside dna-api)
+DNA_API_HOSTS         names this API may be called by besides localhost and 127.0.0.1, with commas
+                      between them (guard.py; Docker's is "api")
+DNA_API_SECRET        if set, every request must have it in x-cognate-secret (guard.py; the desktop
+                      app sets it)
 """
 import os
 from dataclasses import dataclass, field
@@ -28,3 +32,6 @@ class Settings:
         "DNA_API_WIKITREE_URL", "https://api.wikitree.com/api.php"))
     changes_dir: Path = field(default_factory=lambda: Path(
         os.environ.get("DNA_API_CHANGES_DIR") or Path(__file__).resolve().parents[2] / "db" / "changes"))
+    hosts: frozenset[str] = field(default_factory=lambda: frozenset(
+        h.strip().lower() for h in os.environ.get("DNA_API_HOSTS", "").split(",") if h.strip()))
+    secret: str | None = field(default_factory=lambda: os.environ.get("DNA_API_SECRET") or None)

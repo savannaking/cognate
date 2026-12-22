@@ -16,6 +16,9 @@ Read [README.md](README.md) for what it does and how it runs.
 - A new table that people change in the app must be added to `dna.change_tables()` and given the
   `record_change` trigger (`dna.record_change` in `db/changes/0001_schema.sql`), and its route to `dna_api/changes.py`, or it
   can't be undone. In tree-app, wrap what one action does in `change()` (`lib/change.ts`).
+- There is no login: `dna_api/guard.py` and `tree-app/proxy.ts` refuse what other web pages send.
+  Call dna-api only from tree-app's server, with `api()` or `apiHeaders()` (`lib/api.ts`); in tests
+  use `TestClient(app, base_url="http://localhost")`.
 - People from WikiTree are fetched only by the worker in `dna_api/sync.py`, never while a request
   waits, and saved only by `wikitree.save_profiles`. Tests never call the real WikiTree.
 

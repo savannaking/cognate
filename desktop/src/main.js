@@ -2,7 +2,7 @@
 const { app, BrowserWindow, Menu, dialog, shell, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { Backend, OldTreeError, payloadPaths } = require("./backend.js");
+const { Backend, OldTreeError, WINDOW_COOKIE, payloadPaths } = require("./backend.js");
 const { isSignIn, openSignIn } = require("./sign-in.js");
 
 // %LOCALAPPDATA%\cognate-data: not the roaming profile (a database must not be synced between
@@ -119,6 +119,9 @@ if (!app.requestSingleInstanceLock()) {
     const url = await starting;
     if (closing) return;
     origin = new URL(url).origin;
+    // The app's pages are only shown to who has this (tree-app/proxy.ts). Not kept on disk.
+    await session.defaultSession.cookies.set({ url: origin, name: WINDOW_COOKIE, value: backend.windowSecret,
+      path: "/", httpOnly: true, sameSite: "strict" });
     await win?.loadURL(url);
     win?.webContents.navigationHistory.clear();   // Back must not lead to the "Starting" page
   }).catch(fail);

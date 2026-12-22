@@ -1,8 +1,8 @@
 # Starts the whole stack in Docker (docker-compose.yml) and opens the app:
-#   the cognate-db database, any Liquibase changesets not yet applied (db\changes), dna-api on
-#   http://127.0.0.1:8010 and tree-app on http://localhost:3110. Everything keeps running, and
-#   restarts with Docker Desktop, until `docker compose down` (the data stays in its volume
-#   either way).
+#   the cognate-db database, any Liquibase changesets not yet applied (db\changes), dna-api
+#   and tree-app on http://localhost:3110. Everything keeps running, and restarts with Docker
+#   Desktop, until `docker compose down` (the data stays in its volume either way). Only with
+#   -Dev can the computer also reach dna-api (http://127.0.0.1:8010) and the database (port 5434).
 #
 #   powershell -File start.ps1            # rebuild what changed, then start the production app
 #   powershell -File start.ps1 -NoBuild   # start the last build
@@ -55,7 +55,7 @@ try {
         docker compose @files logs --tail 30 app
         throw "The app didn't answer on http://localhost:$appPort (its log is above)."
     }
-    Write-Host "Running: the app on http://localhost:$appPort, dna-api on http://127.0.0.1:$apiPort$(if ($Dev) { ' (hot reload)' })"
+    Write-Host "Running: the app on http://localhost:$appPort$(if ($Dev) { ", dna-api on http://127.0.0.1:$apiPort (hot reload)" })"
     Start-Process "http://localhost:$appPort"
 } finally {
     Pop-Location

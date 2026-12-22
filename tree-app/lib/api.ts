@@ -28,6 +28,12 @@ function url(path: string, query?: Query) {
 let extraHeaders: () => Record<string, string> | undefined = () => undefined;
 export const sendWith = (headers: typeof extraHeaders) => { extraHeaders = headers; };
 
+/** What every request to dna-api needs: in the desktop app, the secret that shows it comes from here. */
+export function apiHeaders(): Record<string, string> {
+  const secret = process.env.DNA_API_SECRET;
+  return { ...(secret ? { "x-cognate-secret": secret } : {}), ...extraHeaders() };
+}
+
 export async function api<T>(
   path: string,
   opts: { method?: string; query?: Query; body?: string; contentType?: string } = {},
@@ -36,7 +42,7 @@ export async function api<T>(
   try {
     res = await fetch(url(path, opts.query), {
       method: opts.method ?? "GET",
-      headers: { accept: "application/json", ...extraHeaders(), ...(opts.contentType ? { "content-type": opts.contentType } : {}) },
+      headers: { accept: "application/json", ...apiHeaders(), ...(opts.contentType ? { "content-type": opts.contentType } : {}) },
       body: opts.body,
       cache: "no-store",
     });
@@ -63,7 +69,7 @@ export async function passOn(req: Request, path: string): Promise<Response> {
   try {
     res = await fetch(url(path, Object.fromEntries(new URL(req.url).searchParams)), {
       method: req.method, body: req.body, cache: "no-store", duplex: "half",
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", ...apiHeaders() },
     } as RequestInit);
   } catch {
     return problem(503, "dna-api is not running", "cognate's own server didn't answer. Close cognate and open it again.");

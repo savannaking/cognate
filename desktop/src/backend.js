@@ -4,7 +4,7 @@
 //   <data>/database/       the family tree (a Postgres data folder)
 //   <data>/settings.json   the database's password (made up on the first start) and the app's port
 //   <data>/logs/           one log per program, from the latest start
-//   <data>/running.json    while the app is open: its address
+//   <data>/running.json    while the app is open: its address, and the cookie its pages ask for
 const { spawn } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -12,6 +12,7 @@ const net = require("node:net");
 const path = require("node:path");
 
 const PG_MAJOR = "17";
+const WINDOW_COOKIE = "cognate_window";
 const EXE = process.platform === "win32" ? ".exe" : "";
 
 class StartError extends Error {}
@@ -134,7 +135,7 @@ class Backend {
   }
 
   /** Starts a program that keeps running, and waits until `url` answers. */
-  async serve(name, exe, args, env, url) {
+  async serve(name, exe, args, env, url, headers) {
     const out = fs.openSync(this.log(name), "w");
     const child = spawn(exe, args, { stdio: ["pipe", out, out], windowsHide: true, env: { ...process.env, ...env } });
     fs.closeSync(out);
@@ -150,7 +151,7 @@ class Backend {
     for (;;) {
       if (gone) throw new StartError(`${name} ${gone}.\n\n${fs.readFileSync(this.log(name), "utf8").trim().slice(-2000)}`);
       try {
-        const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+        const res = await fetch(url, { headers, signal: AbortSignal.timeout(10_000) });
         await res.arrayBuffer();
         if (res.ok) break;
       } catch { /* not up yet */ }
@@ -160,8 +161,14 @@ class Backend {
     child.ready = true;
   }
 
-  /** Starts everything and returns the app's address. */
+  /** Starts everything and returns the app's address. `this.windowSecret` is then what its pages
+   *  must be asked with, in the cookie WINDOW_COOKIE (tree-app/proxy.ts). */
   async start() {
+    // Two secrets, new at each start, so that nothing else on the computer can use the app's
+    // addresses: tree-app has the one for dna-api, and the app's window the one for tree-app.
+    const apiSecret = crypto.randomBytes(24).toString("hex");
+    this.windowSecret = crypto.randomBytes(24).toString("hex");
+    const cookie = `${WINDOW_COOKIE}=${this.windowSecret}`;
     fs.mkdirSync(this.logs, { recursive: true });
     const settings = this.settings();
     const server = await this.startDatabase(settings.databasePassword);
@@ -176,16 +183,18 @@ class Backend {
 
     const apiPort = await freePort();
     const api = `http://127.0.0.1:${apiPort}`;
-    await this.serve("dna-api", this.paths.python, [this.paths.serve, String(apiPort)], python, `${api}/openapi.json`);
+    await this.serve("dna-api", this.paths.python, [this.paths.serve, String(apiPort)],
+      { ...python, DNA_API_SECRET: apiSecret }, `${api}/openapi.json`, { "x-cognate-secret": apiSecret });
 
     const appPort = await freePort(settings.appPort);
     if (appPort !== settings.appPort) this.saveSettings({ ...settings, appPort });
     const url = `http://127.0.0.1:${appPort}/`;
     await this.serve("tree-app", this.node, [path.join(__dirname, "serve-app.js"), this.paths.app], {
       ...this.nodeEnv, NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: String(appPort),
+      DNA_API_SECRET: apiSecret, COGNATE_WINDOW_SECRET: this.windowSecret,
       DNA_API_URL: api, DATABASE_URL: server + "tree", COGNATE_DESKTOP: "1", NEXT_TELEMETRY_DISABLED: "1",
-    }, url);
-    fs.writeFileSync(path.join(this.dataDir, "running.json"), JSON.stringify({ url }));
+    }, url, { cookie });
+    fs.writeFileSync(path.join(this.dataDir, "running.json"), JSON.stringify({ url, cookie }), { mode: 0o600 });
     return url;
   }
 
@@ -202,4 +211,4 @@ class Backend {
   }
 }
 
-module.exports = { Backend, StartError, OldTreeError, payloadPaths };
+module.exports = { Backend, StartError, OldTreeError, WINDOW_COOKIE, payloadPaths };

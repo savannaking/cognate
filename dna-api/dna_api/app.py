@@ -31,6 +31,7 @@ from .segment_file import SegmentFileError, import_rows, read_upload, record_no_
 from .catalog import CatalogCache
 from .changes import change_of
 from .config import Settings
+from .guard import THIS_COMPUTER, Guard
 from .kit_edit import KitEditor, kit_detail_csv
 from .kits import KIT_RE, SEGMENT_SITES, KitRecord, kit_label, kit_ref, person_name, split_list, testers
 from .merge import Merger
@@ -1409,6 +1410,9 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
                       else "" if row.get(c) is None else row[c] for c in cols])
         return csv_response(buf.getvalue())
 
+    # Added last, so it comes before everything else.
+    app.add_middleware(Guard, hosts=THIS_COMPUTER | settings.hosts, secret=settings.secret,
+                       refuse=lambda why: problem(403, "Refused", why))
     return app
 
 

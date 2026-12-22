@@ -17,7 +17,7 @@ from conftest import FakeTree, settings
 
 @pytest.fixture
 def client():
-    return TestClient(create_app(settings(), FakeTree()))
+    return TestClient(create_app(settings(), FakeTree()), base_url="http://localhost")
 
 
 def rows(response):
