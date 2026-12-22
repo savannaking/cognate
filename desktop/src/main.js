@@ -5,12 +5,24 @@ const path = require("node:path");
 const { Backend, payloadPaths } = require("./backend.js");
 const { isSignIn, openSignIn } = require("./sign-in.js");
 
-// %LOCALAPPDATA%\cognate-data: not the roaming profile (a database must not be synced between
-// computers), and not the install folder (which every update replaces).
-const base = process.env.LOCALAPPDATA ?? app.getPath("appData");
-const dataDir = process.env.COGNATE_DATA_DIR || path.join(base, "cognate-data");
-fs.mkdirSync(dataDir, { recursive: true });
-app.setPath("userData", path.join(dataDir, "window"));
+// In the person's own folder, and not in AppData: Windows gives a Store app a private copy of
+// AppData and deletes it with the app, and the tree must outlive both. Out here the Store version
+// and the ordinary one open the same tree. Not in Documents, which OneDrive may sync: a database
+// must not be synced while it is open.
+const dataDir = process.env.COGNATE_DATA_DIR || path.join(app.getPath("home"), "cognate-data");
+let moveError = null;
+if (!process.env.COGNATE_DATA_DIR && process.env.LOCALAPPDATA) {
+  // Up to 0.5.0 the tree was in AppData.
+  const before = path.join(process.env.LOCALAPPDATA, "cognate-data");
+  try {
+    if (fs.existsSync(path.join(before, "database")) && !fs.existsSync(dataDir)) fs.renameSync(before, dataDir);
+  } catch (e) {
+    moveError = new Error(`Your family tree couldn't be moved from ${before} to ${dataDir} (${e.code}). ` +
+      "Restart the computer and open cognate again. If that doesn't help, move the folder yourself.");
+  }
+}
+if (!moveError) fs.mkdirSync(dataDir, { recursive: true });
+if (!moveError) app.setPath("userData", path.join(dataDir, "window"));
 
 const escape = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const splash = (text) => "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><title>cognate</title>
@@ -80,7 +92,10 @@ const menu = Menu.buildFromTemplate([
     { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
 ]);
 
-if (!app.requestSingleInstanceLock()) {
+if (moveError) {
+  dialog.showErrorBox("cognate couldn't start", moveError.message);
+  app.exit(1);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
