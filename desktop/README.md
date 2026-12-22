@@ -12,6 +12,9 @@ The family tree is in `%LOCALAPPDATA%\cognate-data`, apart from the Docker setup
 and uninstalling leave it alone. `logs\` in there has what each program said in the latest start.
 `COGNATE_DATA_DIR` puts it somewhere else.
 
+To start over with an empty tree, close cognate and delete that folder: the tree in it is gone for
+good. A tree from before 0.6.0 can't be opened by later versions, which say so and leave it as it is.
+
 ## Build it
 
 On Windows, with Node 22 and Visual Studio's C++ tools:

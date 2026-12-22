@@ -1,5 +1,5 @@
 """Fetching from WikiTree into a real database: wikitree.save_profiles and the queue
-(db/changes/0012_wikitree_fetch.sql) and the worker (sync.py), with a made-up WikiTree. Skipped
+(db/changes/0001_schema.sql) and the worker (sync.py), with a made-up WikiTree. Skipped
 unless DNA_TEST_DATABASE_URL names an empty database built from the changesets that may be
 written to freely; each test runs in a transaction that is rolled back.
 """

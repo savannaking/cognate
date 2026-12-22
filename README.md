@@ -28,8 +28,8 @@ Anywhere else: `docker compose up -d --build`, then open http://localhost:3110.
 The first start creates an empty database and applies the schema. Everything is published on
 127.0.0.1 only: the app on 3110, dna-api on 8010, Postgres on 5434. Set `COGNATE_APP_PORT`,
 `COGNATE_API_PORT` or `COGNATE_DB_PORT` to move one. `docker compose down` stops it all and
-keeps the data, which lives in the Docker volume `cognate_pgdata`. Deleting that volume
-deletes your tree.
+keeps the data, which lives in the Docker volume `cognate_pgdata`. `docker compose
+down -v` deletes that volume, and your tree with it.
 
 ## Start a tree
 

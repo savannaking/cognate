@@ -2,7 +2,7 @@
 const { app, BrowserWindow, Menu, dialog, shell, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { Backend, payloadPaths } = require("./backend.js");
+const { Backend, OldTreeError, payloadPaths } = require("./backend.js");
 const { isSignIn, openSignIn } = require("./sign-in.js");
 
 // In the person's own folder, and not in AppData: Windows gives a Store app a private copy of
@@ -45,7 +45,8 @@ const backend = new Backend({
 
 function fail(e) {
   if (closing || leaving) return;
-  dialog.showErrorBox("cognate had to stop",
+  if (e instanceof OldTreeError) dialog.showErrorBox("cognate can't open this family tree", `${e.message}\n\n${dataDir}`);
+  else dialog.showErrorBox("cognate had to stop",
     `${e.message}\n\nYour family tree is still in ${dataDir}. Opening cognate again may be all it needs.`);
   app.quit();
 }

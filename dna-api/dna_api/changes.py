@@ -3,7 +3,7 @@
 tree-app sends X-Change-Id (a UUID) and X-Change-Label with each request of one thing somebody
 did, so that however many requests it takes, it is one change to undo. A request without them is
 a change of its own, named after what it does. Recording and undoing are done in the database
-(db/changes/0015_undo.sql).
+(db/changes/0001_schema.sql).
 """
 import re
 import uuid

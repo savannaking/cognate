@@ -12,7 +12,7 @@ Read [README.md](README.md) for what it does and how it runs.
 - A new table that refers to a person must also be handled in `dna.merge_people` and
   `wikitree.move_person`.
 - A new table that people change in the app must be added to `dna.change_tables()` and given the
-  `record_change` trigger (`db/changes/0015_undo.sql`), and its route to `dna_api/changes.py`, or it
+  `record_change` trigger (`dna.record_change` in `db/changes/0001_schema.sql`), and its route to `dna_api/changes.py`, or it
   can't be undone. In tree-app, wrap what one action does in `change()` (`lib/change.ts`).
 - People from WikiTree are fetched only by the worker in `dna_api/sync.py`, never while a request
   waits, and saved only by `wikitree.save_profiles`. Tests never call the real WikiTree.

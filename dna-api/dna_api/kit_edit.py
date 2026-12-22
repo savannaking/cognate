@@ -134,7 +134,7 @@ class KitEditor:
                variants: list[str]) -> dict:
         row = self.one(kit)
         kit_id, site = row["kit_id"], row.get("site") or ""
-        if not site:     # dna.kits_site_required refuses any change to such a kit
+        if not site:     # dna.kits needs one
             raise Invalid(400, "Kit has no site",
                           f"Kit {kit_label(row)} has no site recorded, so it can't be changed, only "
                           f"deleted. Find out which company the test was on (or pick the likeliest "

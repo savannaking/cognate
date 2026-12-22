@@ -15,6 +15,8 @@ const PG_MAJOR = "17";
 const EXE = process.platform === "win32" ? ".exe" : "";
 
 class StartError extends Error {}
+/** The tree is from before 0.6.0. Its message says all there is to say, and trying again won't help. */
+class OldTreeError extends StartError {}
 
 /** Where things are in the installed app's payload folder (see scripts/assemble.mjs). */
 function payloadPaths(payload) {
@@ -168,8 +170,9 @@ class Backend {
       DNA_API_DATABASE_URL: server + "tree",
     };
     this.onStep("Getting everything ready");
-    await this.run("migrate", this.paths.python, [this.paths.migrate, this.paths.changes],
-      { env: { ...python, COGNATE_CREATE_FROM: server + "postgres" } });
+    const migrated = await this.run("migrate", this.paths.python, [this.paths.migrate, this.paths.changes],
+      { env: { ...python, COGNATE_CREATE_FROM: server + "postgres" }, ok: [0, 3] });
+    if (migrated === 3) throw new OldTreeError(fs.readFileSync(this.log("migrate"), "utf8").trim());
 
     const apiPort = await freePort();
     const api = `http://127.0.0.1:${apiPort}`;
@@ -199,4 +202,4 @@ class Backend {
   }
 }
 
-module.exports = { Backend, StartError, payloadPaths };
+module.exports = { Backend, StartError, OldTreeError, payloadPaths };
