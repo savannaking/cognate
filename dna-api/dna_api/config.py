@@ -1,0 +1,21 @@
+"""Settings, all from environment variables so no private paths or passwords live in the repo.
+
+DNA_API_CACHE_SECONDS how long the family tree above the kits is kept before re-reading
+                      (default 3600; changed kits, private people or overrides are picked up straight away)
+DNA_API_DATABASE_URL  if set, a libpq connection string for the tree database (needs psycopg);
+                      otherwise queries go through `docker exec` into the container below
+DNA_API_DB_CONTAINER  docker container of the tree database (default: cognate-db)
+DNA_API_DB_USER       (default: tree)
+DNA_API_DB_NAME       (default: tree)
+"""
+import os
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Settings:
+    cache_seconds: int = field(default_factory=lambda: int(os.environ.get("DNA_API_CACHE_SECONDS", "3600")))
+    database_url: str | None = field(default_factory=lambda: os.environ.get("DNA_API_DATABASE_URL") or None)
+    db_container: str = field(default_factory=lambda: os.environ.get("DNA_API_DB_CONTAINER", "cognate-db"))
+    db_user: str = field(default_factory=lambda: os.environ.get("DNA_API_DB_USER", "tree"))
+    db_name: str = field(default_factory=lambda: os.environ.get("DNA_API_DB_NAME", "tree"))

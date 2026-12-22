@@ -1,0 +1,136 @@
+// Calls to dna-api (../dna-api), which reads the WikiTree data, the private people and the
+// parent overrides as one tree, and holds the DNA kits. Everything the app shows about people
+// and kits goes through it, so there is one place that knows the tree.
+//
+// dna-api answers CSV by default; with Accept: application/json it sends each CSV row as an
+// object of strings ("" for blank, "yes"/"no" for flags, ';' between list items).
+
+const BASE = process.env.DNA_API_URL ?? "http://127.0.0.1:8010";
+
+export class ApiError extends Error {
+  constructor(public status: number, public title: string, detail: string) {
+    super(detail);
+  }
+}
+
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+function url(path: string, query?: Query) {
+  const u = new URL(path, BASE);
+  for (const [k, v] of Object.entries(query ?? {})) {
+    if (v !== undefined && v !== null && v !== "") u.searchParams.set(k, String(v));
+  }
+  return u;
+}
+
+export async function api<T>(
+  path: string,
+  opts: { method?: string; query?: Query; body?: string; contentType?: string } = {},
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url(path, opts.query), {
+      method: opts.method ?? "GET",
+      headers: { accept: "application/json", ...(opts.contentType ? { "content-type": opts.contentType } : {}) },
+      body: opts.body,
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(503, "dna-api is not running",
+      `Could not reach dna-api at ${BASE}. Start everything with start.ps1 in the tree-app folder.`);
+  }
+  const text = await res.text();
+  let data: unknown = text;
+  try { data = JSON.parse(text); } catch { /* plain text */ }
+  if (!res.ok) {
+    const p = data as { title?: string; detail?: string };
+    throw new ApiError(res.status, p?.title ?? res.statusText, p?.detail ?? text);
+  }
+  return data as T;
+}
+
+export const yes = (v: string | undefined) => v === "yes";
+export const list = (v: string | undefined) => (v ? v.split(";").filter(Boolean) : []);
+
+/** A row from searchPeople / getPeople. */
+export interface Summary {
+  wikitree_id: string;
+  private: string;
+  placeholder: string;
+  given_names: string;
+  last_name_birth: string;
+  last_name_current: string;
+  suffix: string;
+  sex: string;
+  birth_date: string;
+  death_date: string;
+  birth_place: string;
+  death_place: string;
+  is_living: string;
+  father: string;
+  mother: string;
+  ged_ids: string;
+}
+
+/** The row from getPerson. */
+export interface Person {
+  wikitree_id: string;
+  private: string;
+  placeholder: string;
+  given_names: string;
+  last_name_birth: string;
+  suffix: string;
+  sex: string;
+  birth_date: string;
+  birth_place: string;
+  death_date: string;
+  death_place: string;
+  is_living: string;
+  father: string;
+  mother: string;
+  children: string;
+  ged_ids: string;
+  kits: string;
+  haplogroups: string;
+  categories: string;
+  tags: string;
+  notes: string;
+}
+
+export async function getPerson(id: string): Promise<Person | null> {
+  try {
+    const [p] = await api<Person[]>(`/people/${encodeURIComponent(id)}`);
+    return p ?? null;
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 400)) return null;
+    throw e;
+  }
+}
+
+/** Summaries for these IDs, keyed by ID (unknown IDs are left out). */
+export async function getPeople(ids: string[]): Promise<Map<string, Summary>> {
+  const want = [...new Set(ids.filter(Boolean))];
+  const out = new Map<string, Summary>();
+  for (let i = 0; i < want.length; i += 200) {
+    const rows = await api<Summary[]>("/people", { query: { ids: want.slice(i, i + 200).join(";") } });
+    for (const r of rows) out.set(r.wikitree_id, r);
+  }
+  return out;
+}
+
+export interface SearchQuery {
+  surname: string;
+  given?: string;
+  born_from?: number;
+  born_to?: number;
+  place?: string;
+  limit?: number;
+}
+
+export function searchPeople(q: SearchQuery) {
+  return api<Summary[]>("/people/search", { query: { ...q } });
+}
+
+/** A made-up ID (Surname-0001): WikiTree never issues a number with a leading zero. */
+export const isPlaceholder = (id: string) => /-0\d*$/.test(id);
+export const WIKITREE_ID = /^[^\s*]+-\d+$/;

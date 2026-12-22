@@ -1,0 +1,67 @@
+[
+ {
+  "site": "GEDmatch",
+  "ged_id": "A100001",
+  "wikitree_id": "Tester-1",
+  "notes": "On GEDmatch as \"TessT\". a note",
+  "tags": [
+   "Paternal"
+  ],
+  "ancestry_id": null,
+  "ftdna_kit": null,
+  "y_haplogroup": null,
+  "mt_haplogroup": null
+ },
+ {
+  "site": "GEDmatch",
+  "ged_id": "B200002",
+  "wikitree_id": "Tester-2",
+  "notes": "On GEDmatch as \"bob2\".",
+  "tags": [
+   "Paternal"
+  ],
+  "ancestry_id": null,
+  "ftdna_kit": null,
+  "y_haplogroup": null,
+  "mt_haplogroup": null
+ },
+ {
+  "site": "GEDmatch",
+  "ged_id": "C300003",
+  "wikitree_id": "Tester-3",
+  "notes": null,
+  "tags": [
+   "Paternal"
+  ],
+  "ancestry_id": null,
+  "ftdna_kit": null,
+  "y_haplogroup": null,
+  "mt_haplogroup": null
+ },
+ {
+  "site": "GEDmatch",
+  "ged_id": "E500005",
+  "wikitree_id": "Indb-4",
+  "notes": null,
+  "tags": [
+   "Paternal"
+  ],
+  "ancestry_id": null,
+  "ftdna_kit": null,
+  "y_haplogroup": null,
+  "mt_haplogroup": null
+ },
+ {
+  "site": "GEDmatch",
+  "ged_id": "GX7000007",
+  "wikitree_id": "Unknown-0001",
+  "notes": null,
+  "tags": [
+   "Paternal"
+  ],
+  "ancestry_id": null,
+  "ftdna_kit": null,
+  "y_haplogroup": null,
+  "mt_haplogroup": null
+ }
+]

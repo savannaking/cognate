@@ -1,0 +1,2 @@
+# Keep LF: CRLF would end up inside function bodies in the database.
+* text eol=lf

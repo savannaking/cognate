@@ -1,0 +1,20 @@
+# Hot reload for tree-app: layered on docker-compose.yml (start.ps1 -Dev), it runs
+# `next dev` on the source folder instead of the production build, so an edit shows up
+# without rebuilding. node_modules and the dev build folder stay inside the container
+# (anonymous volumes), so the Windows node_modules in the folder are never used or touched.
+services:
+  app:
+    build:
+      context: ./tree-app
+      target: deps
+    image: cognate-app:dev
+    command: ["npx", "next", "dev", "-p", "3110"]
+    environment:
+      NODE_ENV: development
+      # Docker Desktop passes no file-change events in from Windows folders: poll instead.
+      WATCHPACK_POLLING: "true"
+      CHOKIDAR_USEPOLLING: "true"
+    volumes:
+      - ./tree-app:/app
+      - /app/node_modules
+      - /app/.next-dev

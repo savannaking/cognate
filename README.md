@@ -1,0 +1,51 @@
+# cognate
+
+A family tree and DNA workbench that runs on your own computer. It keeps the people WikiTree
+can't hold, usually living testers and their parents, as a private layer over WikiTree data,
+and reads the two as one tree. DNA kits from GEDmatch, Ancestry, 23andMe, FTDNA and
+MyHeritage belong to people in that tree, so the segments they share can be traced to the
+ancestors they came from.
+
+| folder | what it is |
+|---|---|
+| [`tree-app`](tree-app) | the web app (Next.js) |
+| [`dna-api`](dna-api) | the API everything about people and kits goes through (FastAPI); [`openapi.yaml`](dna-api/openapi.yaml) is the contract |
+| [`db`](db) | the Postgres schema, as Liquibase changesets |
+
+## Run it
+
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/). On Windows:
+
+```powershell
+powershell -File start.ps1            # build what changed, start everything, open the app
+powershell -File start.ps1 -NoBuild   # start the last build
+powershell -File start.ps1 -Dev       # hot reload while working on the code
+```
+
+Anywhere else: `docker compose up -d --build`, then open http://localhost:3110.
+
+The first start creates an empty database and applies the schema. Everything is published on
+127.0.0.1 only: the app on 3110, dna-api on 8010, Postgres on 5434. Set `COGNATE_APP_PORT`,
+`COGNATE_API_PORT` or `COGNATE_DB_PORT` to move one. `docker compose down` stops it all and
+keeps the data, which lives in the Docker volume `cognate_pgdata`. Deleting that volume
+deletes your tree.
+
+## Start a tree
+
+1. **Add person**: leave the WikiTree ID blank for someone private; they get a made-up ID like
+   `Tester-0001` (WikiTree never issues a number with a leading zero). Add their parents from
+   their page.
+2. **Add DNA kit** from their page, and tick that it is in your own account if it is.
+3. **DNA tests > Upload segment file**: a GEDmatch segment download, a MyHeritage match page's
+   segments, or a saved 23andMe comparison page.
+4. From a tester's page: paint their matches on the chromosomes, reconstruct ancestors, and see
+   which copy of a chromosome each segment sits on.
+
+## What isn't here yet
+
+- **WikiTree data.** The tables for it are in the schema (`wikitree.person`, `marriage`,
+  `category`, `person_category`) and everything reads them, but nothing fills them yet, so a
+  new tree starts with only the people you add.
+- **Backups.** Nothing backs up the database for you.
+
+Your tree and your DNA data are only in the database, never in this repository.

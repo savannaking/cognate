@@ -1,0 +1,2691 @@
+openapi: 3.1.0
+
+info:
+  title: cognate API
+  version: 0.1.0
+  summary: One family tree made of WikiTree data and private people, with DNA kits and shared segments.
+  description: |
+    Keeps the people WikiTree can't hold (usually the living) beside the ones it does, and
+    reads the two as one tree. DNA kits belong to people in that tree, and the segments
+    kits share can be compared, painted, triangulated and traced to the ancestors they came
+    from. It runs locally and is what tree-app, the web front end, talks to.
+
+    Most responses are CSV by default, which is compact. Sent with `Accept: application/json`
+    (as the tree-app web front end does), a CSV response comes back as a JSON array of
+    objects, one per row, keyed by the header, every value a string ("" for a blank cell).
+    planComparisons returns JSON instead of its text in that case.
+
+servers:
+  - url: http://127.0.0.1:8010
+    description: Local only.
+
+tags:
+  - name: kits
+    description: |
+      DNA kits in the system and the people they belong to. A kit is one person's test
+      result, and always belongs to a person: the person is entered first (in the WikiTree
+      data, or addPrivatePerson, with a made-up ID if need be) and their kits are added to
+      them. One person can have several kits. The tester's name and sex are the person's.
+      Most kits are on GEDmatch and are named by their GEDmatch number (ged_id); a kit not on
+      GEDmatch (say a 23andMe or FTDNA result known only for its haplogroups) has no ged_id
+      and is named by its kit_id instead. Wherever a `kit` is asked for, either works.
+      A kit's Y and mtDNA haplogroups are the ones its test reported.
+  - name: tree
+    description: |
+      The private extension of the tree: people who cannot be recorded on WikiTree or read
+      back from it (usually living testers and their living parents), stored beside the
+      WikiTree data and used together with it as one tree everywhere (kit searches,
+      pedigrees, relationships). Also looking up anyone in the WikiTree data and the private people as one tree.
+
+paths:
+  /kits/all:
+    get:
+      tags: [kits]
+      operationId: searchKits
+      summary: Return all of the kits in the system, optionally filtered.
+      description: |
+        Return all of the kits in the system.
+
+        With `descendant_of`: return all GEDmatch kits of known descendants of
+        wikitree_id.
+
+        The other parameters (`surname`, `first_name`, `wikitree_id`, `tag`,
+        `site`, `notes`) are optional filters.
+        When several filters are given, a kit must match all of them (AND).
+        With no filters, every kit is returned. An empty list means nothing
+        matched; it is not an error.
+
+        This literal path takes precedence over `/kits/{kit}`.
+      parameters:
+        - $ref: '#/components/parameters/descendant_of'
+        - $ref: '#/components/parameters/surname'
+        - $ref: '#/components/parameters/first_name'
+        - $ref: '#/components/parameters/wikitree_id'
+        - $ref: '#/components/parameters/tag'
+        - name: site
+          in: query
+          required: false
+          description: |
+            Only kits on this site: GEDmatch, Ancestry, 23andMe, FTDNA or MyHeritage
+            (case-insensitive), or `none` for the few old kits with no site recorded (they
+            wait to be added again on their site, or deleted).
+          schema:
+            type: string
+            minLength: 1
+          example: GEDmatch
+        - name: notes
+          in: query
+          required: false
+          description: |
+            Only kits whose notes contain this text (case-insensitive). Names and aliases a
+            tester is listed under are in the notes (`On GEDmatch as "..."`), so this finds a
+            kit by the name shown on GEDmatch or another site.
+          schema:
+            type: string
+            minLength: 1
+          example: Vanessa Trahan Choate
+        - name: managed
+          in: query
+          required: false
+          description: |
+            `true` for only the tests in your own account on that site (the kits a comparison
+            can be run from), `false` for only everyone else's; every kit when left out.
+          schema:
+            type: boolean
+          example: true
+      responses:
+        '200':
+          description: &kitsCsv |
+            CSV: a header row, then one row per kit (searchKits: every match, so only
+            the header when nothing matched; getKit: the one kit).
+
+            Columns: kit_id,site,managed,ged_id,first_name,surname,suffix,wikitree_id,y_haplogroup,mt_haplogroup,tags
+            - kit_id: the kit's own number; how a kit that isn't a GEDmatch kit is named.
+            - site: GEDmatch, Ancestry, 23andMe, FTDNA or MyHeritage; blank only on a few old
+              kits whose company was never recorded. One test on two sites (an Ancestry test
+              uploaded to GEDmatch) is two kits on the same person.
+            - managed: `yes` for a test in your own account on that site, which is what lets a
+              comparison be run from it; blank for everyone else's.
+            - ged_id: GEDmatch kit #, always upper case; only on GEDmatch kits.
+            - wikitree_id: the person the kit belongs to. A made-up ID (leading zero, like
+              Unknown-0005) with no parents means nobody is known for the kit yet.
+            - first_name, surname, suffix: the person's given names (middle names after a space),
+              surname at birth and name suffix (Jr, Sr, III).
+            - y_haplogroup, mt_haplogroup: as the kit's test reported them (23andMe or FTDNA).
+            - tags: the person's labels, separated by ';'.
+            Any other blank cell means not known / not recorded.
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/KitsCsv'
+              examples:
+                allKits:
+                  summary: GET /kits/all
+                  value: |
+                    kit_id,site,managed,ged_id,first_name,surname,suffix,wikitree_id,y_haplogroup,mt_haplogroup,tags
+                    37,GEDmatch,yes,ABC123,Avery,Example,,Example-101,,,Research
+                    334,FTDNA,yes,,Avery,Example,,Example-101,,H1a,Research
+                    52,GEDmatch,,D400004,Mary Ann,Sample,,Sample-241,,,Maternal;Paternal
+                    225,FTDNA,,,Robert,Example,,Example-102,R-M269,,
+                descendantOfOnePerson:
+                  summary: GET /kits/all?descendant_of=Example-101
+                  value: |
+                    kit_id,site,managed,ged_id,first_name,surname,suffix,wikitree_id,y_haplogroup,mt_haplogroup,tags
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+        '404':
+          description: |
+            `descendant_of` names a WikiTree ID that is not in the tree
+            database or the kits table. This is reported as an error, not an empty list, so a
+            typo in the ID cannot be mistaken for "no tested descendants".
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Person not found
+                status: 404
+                detail: "No person with wikitree_id 'Example-10' in the tree database."
+
+  /kits:
+    post:
+      tags: [kits]
+      operationId: addKit
+      summary: Add one kit (one test on one site) to a person.
+      description: |
+        Add a single kit to the person it belongs to (`wikitree_id`), who must already be in
+        the tree: the WikiTree data, or the private people (add a living tester, or anyone
+        with no WikiTree ID, with addPrivatePerson first; a made-up ID is fine). The tester's
+        name, sex and tags are the person's, not the kit's.
+
+        A kit is one test on one site (`site`), and each site keeps its own fields:
+        - GEDmatch: ged_id (required; giving a ged_id with no site means GEDmatch)
+        - Ancestry: ancestry_id
+        - 23andMe: y_haplogroup, mt_haplogroup
+        - FTDNA: ftdna_kit, y_haplogroup, mt_haplogroup
+        - MyHeritage: mh_id
+        Every kit is on a site. If the company isn't known, give the likeliest and say in
+        notes that it is a guess. (A few old kits have no site; they can't be changed, only
+        added again on their site and deleted.)
+        Every kit has notes, the place for the name or alias the tester is listed under there.
+        A test on two sites (an Ancestry test uploaded to GEDmatch) is two kits on the same
+        person. Kits other than GEDmatch ones are named by the kit_id in the response. Unknown
+        values are left out, never guessed.
+      parameters:
+        - $ref: '#/components/parameters/kit_person'
+        - $ref: '#/components/parameters/kit_site'
+        - $ref: '#/components/parameters/kit_ged_id'
+        - $ref: '#/components/parameters/kit_ancestry_id'
+        - $ref: '#/components/parameters/kit_ftdna_kit'
+        - $ref: '#/components/parameters/kit_mh_id'
+        - $ref: '#/components/parameters/y_haplogroup'
+        - $ref: '#/components/parameters/mt_haplogroup'
+        - $ref: '#/components/parameters/notes'
+        - $ref: '#/components/parameters/managed'
+      responses:
+        '201':
+          description: &kitDetailCsv |
+            CSV: the header row and the kit's row with every stored field.
+
+            Columns: kit_id,site,managed,ged_id,first_name,surname,suffix,sex,wikitree_id,ancestry_id,ftdna_kit,mh_id,y_haplogroup,mt_haplogroup,tags,notes
+            - kit_id: the kit's own number; site: GEDmatch, Ancestry, 23andMe, FTDNA,
+              MyHeritage (blank only on a few old kits whose company was never recorded).
+            - managed: `yes` for a test in your own account on that site, which is what lets a
+              comparison be run from it (the `mine` side of a segment download); blank for
+              everyone else's.
+            - ged_id: a GEDmatch kit's number.
+            - wikitree_id: the person the kit belongs to; first_name, surname, suffix, sex and
+              tags are theirs (changed on the person, not here).
+            - ancestry_id: an Ancestry kit's DNA test ID (a UUID, printed in lower case).
+            - ftdna_kit: an FTDNA kit's kit number.
+            - mh_id: a MyHeritage kit's MyHeritage DNA kit ID.
+            - y_haplogroup, mt_haplogroup: as the kit's test reported them.
+            - notes: anything else, including the name the tester is listed under.
+            - tags: separated by ';'.
+            Any other blank cell means not known / not recorded.
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/KitDetailCsv'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /kits/{kit}:
+    get:
+      tags: [kits]
+      operationId: getKit
+      summary: Return a single kit's information, with every stored field.
+      description: Return a single kit's information by GEDmatch number (or kit_id), with every stored field.
+      parameters:
+        - $ref: '#/components/parameters/kit_ref_path'
+      responses:
+        '200':
+          description: *kitDetailCsv
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/KitDetailCsv'
+              example: |
+                kit_id,site,managed,ged_id,first_name,surname,suffix,sex,wikitree_id,ancestry_id,ftdna_kit,mh_id,y_haplogroup,mt_haplogroup,tags,notes
+                37,GEDmatch,yes,ABC123,Avery,Example,,F,Example-101,,,,,Research,,"On GEDmatch as ""Avery Example""."
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+        '404':
+          description: No such kit in the system.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: about:blank
+                title: Kit not found
+                status: 404
+                detail: "No kit 'ABC124' (a GEDmatch number, or the kit_id of a kit that isn't a GEDmatch kit). searchKits lists them."
+    patch:
+      tags: [kits]
+      operationId: updateKit
+      summary: Change a kit's notes, its site's fields (haplogroups, site IDs...), or the person it belongs to.
+      description: |
+        Only the values given are changed; the rest stay as they are. To blank a value, name
+        it in `clear`. Only the fields the kit's site keeps
+        can be set (see addKit); a kit's site can't change: a test that is also on another
+        site is another kit (addKit). `wikitree_id` moves the kit to that person, who must
+        already be in the tree; a kit always belongs to someone, so it can't be cleared. The
+        person the kit leaves passes their tags on to the one it joins. The tester's name and
+        sex are the person's (updatePrivatePerson), and so are tags (tagPerson). A GEDmatch
+        kit's ged_id can be corrected but not cleared.
+      parameters:
+        - $ref: '#/components/parameters/kit_ref_path'
+        - $ref: '#/components/parameters/kit_ged_id'
+        - $ref: '#/components/parameters/kit_ancestry_id'
+        - $ref: '#/components/parameters/kit_ftdna_kit'
+        - $ref: '#/components/parameters/kit_mh_id'
+        - $ref: '#/components/parameters/y_haplogroup'
+        - $ref: '#/components/parameters/mt_haplogroup'
+        - $ref: '#/components/parameters/notes'
+        - $ref: '#/components/parameters/managed'
+        - $ref: '#/components/parameters/move_to'
+        - name: clear
+          in: query
+          required: false
+          description: |
+            Fields to blank, separated by commas: notes, or any field the kit's site keeps
+            (ancestry_id, ftdna_kit, mh_id, y_haplogroup, mt_haplogroup).
+          schema:
+            type: string
+            minLength: 1
+          example: notes
+      responses:
+        '200':
+          description: *kitDetailCsv
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/KitDetailCsv'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+    delete:
+      tags: [kits]
+      operationId: deleteKit
+      summary: Remove a kit that isn't a GEDmatch kit (entered by mistake, or replaced by one on the right site).
+      description: |
+        Removes the kit and its site's fields. Its person stays. A GEDmatch kit is refused
+        (409): its stored matches and segments would go with it.
+      parameters:
+        - $ref: '#/components/parameters/kit_ref_path'
+      responses:
+        '200':
+          description: 'JSON: {"deleted": <kit_id>, "site": "<site>", "wikitree_id": "<person>"}.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted:
+                    type: integer
+                  site:
+                    type: string
+                  wikitree_id:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /kits/{ged_id}/matches:
+    get:
+      tags: [kits]
+      operationId: getKitMatches
+      summary: Every kit this kit has been compared with, and how much they share.
+      description: |
+        One row per kit compared with this one (as stored by importSegments or
+        recordNoMatch). A kit missing from the list has not been compared yet, which is
+        not the same as sharing nothing (result `no match`).
+
+        Comparisons are stored for the sites whose downloads give segments, GEDmatch and
+        MyHeritage, and a kit is only ever compared with kits on its own site: this is one
+        site's reading of the pair. A kit on another site is a 404 (addKit for its GEDmatch or
+        MyHeritage kit, on the same person).
+
+        Overlapping segments (the same segment reported from both people's downloads) are
+        merged before adding up. cM are as the site reported them, with no scaling, so they
+        are never added across sites. Sorted by total_cm, largest first.
+      parameters:
+        - $ref: '#/components/parameters/kit_path'
+        - name: tag
+          in: query
+          required: false
+          description: Only matches with kits whose person carries this tag (exact match, case-insensitive).
+          schema:
+            type: string
+            minLength: 1
+          example: Paternal
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per compared kit.
+
+            Columns: ged_id,site,first_name,surname,suffix,wikitree_id,result,total_cm,longest_cm,segments,x_cm,checked
+            - ged_id: the other kit, named as searchKits names it (its GEDmatch number, or its
+              kit_id on another site); site: where the comparison is from.
+            - result: `segments` (segment detail stored), `matrix total` (only a total from a
+              GEDmatch matrix, so no longest or count), or `no match` (compared, shares nothing).
+            - total_cm, longest_cm, segments: autosomal only, after merging overlaps.
+            - x_cm: X-chromosome total, blank when none.
+            - checked: the date the comparison was first stored (YYYY-MM-DD): for a `no match`,
+              the day it was found to share nothing.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                ged_id,site,first_name,surname,suffix,wikitree_id,result,total_cm,longest_cm,segments,x_cm
+                D400004,GEDmatch,Mary Ann,Sample,,Sample-241,segments,112.4,31.2,7,
+                E500005,GEDmatch,,,,,no match,0,,0,
+                298,MyHeritage,Chris Model,,,Unknown-0003,segments,207.4,39.2,11,
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /kits/{ged_id}/matches/{other_ged_id}:
+    get:
+      tags: [kits]
+      operationId: getSharedSegments
+      summary: The segments two kits share.
+      description: |
+        The stored segments shared by two kits, in either order, positions on GRCh37 (build
+        37), overlapping reports of one segment merged. GEDmatch, MyHeritage and 23andMe all give
+        build 37 positions, so segments from either line up; their cM come from different
+        genetic maps and are kept as each site reported them. Chromosome 23 is X. No rows with
+        a 404 means the pair has not been compared on the site both kits are on; no rows with
+        a 200 means compared and nothing shared, or only a matrix total was stored (see
+        getKitMatches). A pair that matched on both sites is two pairs of kits here, one per
+        site.
+      parameters:
+        - $ref: '#/components/parameters/kit_path'
+        - name: other_ged_id
+          in: path
+          required: true
+          description: The other kit (GEDmatch kit #, case-insensitive, or a kit_id), on the same site.
+          schema:
+            $ref: '#/components/schemas/GedId'
+          example: D400004
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per segment, by chromosome and position.
+
+            Columns: chromosome,start_pos,end_pos,cm,snps (snps blank when not recorded).
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                chromosome,start_pos,end_pos,cm,snps
+                3,12000000,30000000,22.1,4100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /comparisons/plan:
+    get:
+      tags: [kits]
+      operationId: planComparisons
+      summary: The comparisons still to download - GEDmatch runs for a tag group, or a site's match pages.
+      description: |
+        What still needs segment data, as the work to do on the site it comes from. A pair is
+        settled when segments are stored for it or it was compared and shares nothing (a total
+        of 0); a pair with only a matrix total still counts as missing, because the segments
+        are wanted.
+
+        **GEDmatch** (the default), for one tag group: the missing pairs planned as runs of
+        Multiple Kit Analysis. That tool compares the first kit in the list against every
+        other kit in it, so the whole list is entered once and each run puts a different kit
+        first. Runs are chosen greedily: each time, the kit in the most still-missing pairs
+        goes first. The kit list holds only kits still in some missing pair, with the run kits
+        first in run order. Only pairs within the tag group are considered. Import each run's
+        download with importSegments, giving it the same kit list; it records the pairs
+        with no segments as no match.
+
+        **MyHeritage** (`site=MyHeritage`): there is no multi-kit tool there - a match page is
+        one pair - so the worklist is per kit. Your own tests on the site (kits marked
+        `managed`) are what a download can come off, and every other MyHeritage kit of the tag
+        group is listed with the ones of yours it still needs. Import each download with
+        importSegments and no kit list: the kits are read off the file's own names.
+      parameters:
+        - name: tag
+          in: query
+          required: true
+          description: |
+            The tag group (exact match, case-insensitive). Tags are on people, so a kit is in
+            the group when the person it belongs to carries the tag.
+          schema:
+            type: string
+            minLength: 1
+          example: Paternal
+        - name: site
+          in: query
+          required: false
+          description: |
+            Which site's work to plan: `GEDmatch` (the default, Multiple Kit Analysis runs for
+            a tag group) or `MyHeritage` (the match pages still to download).
+          schema:
+            type: string
+            enum: [GEDmatch, MyHeritage]
+            default: GEDmatch
+          example: MyHeritage
+      responses:
+        '200':
+          description: |
+            Plain text.
+
+            GEDmatch: a `kits (N):` line with the kit numbers comma-separated, ready to paste;
+            then a tab-separated table `run, first, new pairs, who` (new pairs: the missing
+            pairs that run settles, not counting earlier runs; who: the first kit's name and
+            WikiTree ID); then the total. When nothing is missing, a single line saying all
+            pairs are compared.
+
+            A site worklist (site=MyHeritage): a line naming your own tests there, then a
+            tab-separated table `kit, who, download against` (the kits of yours that kit still
+            needs), then the number of match pages to download. When nothing is missing, a
+            single line saying so.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                kits (4): A100001,B200002,C300003,E500005
+
+                run	first	new pairs	who
+                1	A100001	3	Tess Tester (Tester-1)
+                2	B200002	1	Bobby Two (Tester-2)
+
+                4 pairs still to compare among the 5 Paternal kits.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /segments/paint:
+    get:
+      tags: [kits]
+      operationId: paintSegments
+      summary: One kit's or one person's shared segments with a set of others, for the chromosome painter.
+      description: |
+        For the web app's chromosome painter. The `base` kit's
+        stored segments with each kit in the set (or, for a person, every one of their
+        GEDmatch, MyHeritage and 23andMe kits'), overlapping reports of one segment merged, positions
+        on GRCh37 (build 37, which all three sites use), cM as the site reported them. The set is
+        every kit with one of the `tag`s plus every kit in `kits`; with neither, it is every
+        kit the base was compared with. A kit on a site none of the base's kits is on comes
+        back with the result `not on <the base's sites>`, since the two were never compared.
+
+        The sites are treated as one store. Kits placed on the same person are one tester,
+        and of every pair between a base kit and that tester's kits (a pair is always on one
+        site) only the pair with the most segments shown is painted, with its own cM, never
+        summed across sites; the tester's other kits come back as `same person as <kit>`.
+        The base's own person is left out.
+      parameters:
+        - name: base
+          in: query
+          required: true
+          description: |
+            Who everyone is compared against: a kit (a GEDmatch kit #, case-insensitive, or a
+            kit_id), or a WikiTree ID for every GEDmatch, MyHeritage and 23andMe kit of that person.
+          schema:
+            type: string
+            pattern: '^(?:[A-Za-z0-9]+|.+-[0-9]+)$'
+          example: Example-101
+        - name: tag
+          in: query
+          required: false
+          description: Kits with this tag (case-insensitive); repeat it for several tags.
+          schema:
+            type: array
+            items:
+              type: string
+          example: [Paternal]
+        - name: kits
+          in: query
+          required: false
+          description: |
+            Kits to add to the set, separated by commas, semicolons or spaces: GEDmatch kit #s,
+            kit_ids, or WikiTree IDs (every kit placed on that person).
+          schema:
+            type: string
+            minLength: 1
+          example: B200002,Sample-332
+        - name: chromosomes
+          in: query
+          required: false
+          description: Only these chromosomes, 1-22 and X, separated by commas; blank for all.
+          schema:
+            type: string
+            minLength: 1
+          example: 1,7,X
+        - name: min_cm
+          in: query
+          required: false
+          description: Leave out segments smaller than this (cM).
+          schema:
+            type: number
+            minimum: 0
+            default: 7
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per segment painted, the kit sharing the most
+            first, by chromosome and position within a kit; then one row for each kit in the
+            set with nothing to paint, positions blank and `result` saying why: `not compared`,
+            `matrix total` (only a total stored), `nothing at this cM or on these
+            chromosomes`, `no match`, `not on <the base's sites>`, or `same person as <kit>`.
+
+            Columns: ged_id,kit_id,first_name,surname,suffix,wikitree_id,result,chromosome,
+            start_pos,end_pos,cm,snps,site,base_kit. Chromosome 23 is X. site and base_kit
+            (filled on painted rows) are the painted pair's site and the base's kit in it.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                ged_id,kit_id,first_name,surname,suffix,wikitree_id,result,chromosome,start_pos,end_pos,cm,snps,site,base_kit
+                B200002,2,Bob,Tester,,Tester-2,segments,1,100000,25000000,22.1,4100,GEDmatch,A100001
+                C300003,3,Cat,Tester,,Tester-3,no match,,,,,,,
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /segments/triangulated:
+    get:
+      tags: [kits]
+      operationId: triangulatedSegments
+      summary: Triangulated segments grouped by the ancestral line they came from.
+      description: |
+        Every triangulated group among a set of kits, and the ancestor or couple each one
+        traces to. One pass over all of the kits, so all of the lines come back at once;
+        `descendant_of` narrows it to one ancestor's descendants.
+
+        A triangulated group is three or more kits that **all** share one stretch of one
+        chromosome: every pair inside the group has a stored segment of at least `min_cm`
+        covering it. The reported span is the intersection, the part all of them share, which
+        is the piece that came from the common ancestor. Positions are GRCh37 (build 37),
+        ready to paste elsewhere. Autosomes only; the X is left out
+        because it descends differently.
+
+        **How a group is attributed.** The candidates are the people every connected member
+        descends from (a member who is an ancestor of another member counts as a candidate
+        too). Of those, `line` holds the most recent: a candidate that is an ancestor of
+        another candidate is dropped, because the nearer one accounts for the segment. So
+        `line` is the head of the line the DNA came down, and the segment is from that person
+        or from someone above them, never from anyone below.
+
+        `pin` says how far that pins it down: `person` when one person is named, `couple`
+        when two spouses are (autosomal DNA cannot say which of a couple a segment came
+        from), and `ambiguous` when several unrelated ancestors are equally possible, which
+        is what endogamy produces. An ambiguous group is still a real segment; it just
+        cannot be assigned to one line.
+
+        Kits nobody is known for yet (on a private person with no parents recorded) can be
+        members of a group and are listed in `kits`, but they are not used to work out the
+        line, since nothing is known about their ancestry.
+
+        **One member per tester.** Kits of the same person (one tested twice, or
+        uploaded twice) are one member, shown as their kits joined with '='
+        (`A100001=AB1000002`), so a tester's two kits can't triangulate with each other. For
+        each other tester the comparison used is whichever of the kits has one, preferring
+        segment detail, then GEDmatch over another site, then the larger total. So a pair that
+        matched on GEDmatch and on MyHeritage is counted once, by its GEDmatch reading, since
+        the two sites measure cM on different genetic maps.
+
+        Kits taking part are the ones on a site whose downloads give segments (GEDmatch and
+        MyHeritage); positions from both are GRCh37, so their segments line up.
+
+        Caveats worth keeping in mind: matching is half-identical, so a group can in rare
+        cases be two different segments on opposite copies, a risk that falls as the span
+        grows; and `gens` is the shortest path from a member up to the line, so a line
+        repeated in the tree is reported at its nearest appearance.
+      parameters:
+        - name: tag
+          in: query
+          description: Only kits whose person has this tag (exact match, case-insensitive); every kit when omitted.
+          schema:
+            type: string
+            minLength: 1
+          example: Paternal
+        - name: descendant_of
+          in: query
+          description: |
+            Only kits of known descendants of this person, so only that person's lines come
+            back. Combined with `tag` when both are given.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Sample-Smith-1
+        - name: min_cm
+          in: query
+          description: Smallest pairwise segment to use, in cM as its site reported it.
+          schema:
+            type: number
+            minimum: 1
+            default: 7
+        - name: min_overlap
+          in: query
+          description: Smallest intersection to report, in Mb.
+          schema:
+            type: number
+            minimum: 0
+            default: 5
+        - name: min_members
+          in: query
+          description: Smallest number of kits in a group.
+          schema:
+            type: integer
+            minimum: 3
+            default: 3
+        - name: min_gens
+          in: query
+          description: |
+            Only lines at least this many generations above the nearest member. Use it to skip
+            the recent ancestors, which triangulate most often but say least about deep ancestry.
+          schema:
+            type: integer
+            minimum: 0
+        - name: summary
+          in: query
+          description: One row per line with its totals, instead of one row per group.
+          schema:
+            type: boolean
+            default: false
+        - name: all_variants
+          in: query
+          description: |
+            Keep every overlapping variant of a region instead of one row per region. By
+            default, groups of the same line that overlap on a chromosome are the same piece
+            of DNA seen through different subsets of the testers, and only the best-supported
+            one is kept.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: |
+            CSV. By default one row per triangulated group, sorted by line, then chromosome
+            and position.
+
+            Columns: line,pin,gens,chromosome,start_pos,end_pos,mb,max_mb,min_pair_cm,members,lines,variants,kits
+            - line: the most recent common ancestor(s), WikiTree IDs joined with '+'.
+            - pin: `person`, `couple` or `ambiguous`.
+            - gens: generations from the nearest member up to the line.
+            - start_pos, end_pos: the intersection, GRCh37, the span to paste.
+            - mb: its width in megabases.
+            - max_mb: the widest span any collapsed variant of this region reached.
+            - min_pair_cm: the weakest pairwise segment in the group, as a confidence floor.
+            - members: how many testers; kits: their kit numbers, joined with ';' (a tester's
+              several kits joined with '=').
+            - lines: how many of the line head's children the members descend from. Testers
+              who come down through one child are one line of evidence however many of them
+              there are, so a group of 6 siblings is weaker than a group of 3 cousins. It is
+              an upper bound: a member descending through two children counts for both.
+            - variants: how many overlapping variants of this region were collapsed into it.
+
+            With `summary=true`, one row per line:
+            line,pin,gens,lines,groups,total_mb,longest_mb,kits
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                line,pin,gens,chromosome,start_pos,end_pos,mb,max_mb,min_pair_cm,members,lines,variants,kits
+                Sample-Smith-1+Demo-1,couple,6,3,29100000,60200000,31.1,34.4,8.2,4,3,2,E500005;F600006;G700007;H800008
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/search:
+    get:
+      tags: [tree]
+      operationId: searchPeople
+      summary: Find people by surname in the WikiTree data and the private people as one tree.
+      description: |
+        People whose surname at birth (or current surname) is `surname`, oldest first, from
+        the WikiTree data and the private people together. A private copy of someone hides
+        their WikiTree row. End the surname with * for every surname starting with it (at least
+        two letters first); those come back by surname, then birth date.
+
+        `given` matches the start of any given name (or the preferred name). `born_from` and
+        `born_to` are inclusive years. `place` matches anywhere in the birth or death place;
+        private people have no places, so a place search leaves them out.
+      parameters:
+        - name: surname
+          in: query
+          required: true
+          description: The surname, case-insensitive; end it with * for a prefix.
+          schema:
+            type: string
+            minLength: 1
+            pattern: '^[^*]+\*?$'
+          example: Sample
+        - name: given
+          in: query
+          required: false
+          description: The start of a given name, case-insensitive.
+          schema:
+            type: string
+            minLength: 1
+          example: Jean
+        - name: born_from
+          in: query
+          required: false
+          description: Born in or after this year.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2100
+          example: 1800
+        - name: born_to
+          in: query
+          required: false
+          description: Born in or before this year.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2100
+          example: 1850
+        - name: place
+          in: query
+          required: false
+          description: Text in the birth or death place, case-insensitive.
+          schema:
+            type: string
+            minLength: 2
+          example: Springfield
+        - name: limit
+          in: query
+          required: false
+          description: At most this many people (default 200).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 200
+      responses:
+        '200':
+          description: &peopleCsv |
+            CSV: a header row, then one row per person.
+
+            Columns: wikitree_id,private,placeholder,given_names,last_name_birth,last_name_current,suffix,sex,birth_date,death_date,birth_place,death_place,is_living,father,mother,ged_ids
+            - private: yes for a private person, no for the WikiTree data; placeholder: yes when the
+              wikitree_id is made up.
+            - birth_date, death_date: as far as known (1780, 1780-12 or 1780-12-01); a private
+              person has only a birth year, and no places or death date.
+            - father, mother: with parent overrides applied.
+            - ged_ids: their GEDmatch kits, separated by ';'.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                wikitree_id,private,placeholder,given_names,last_name_birth,last_name_current,suffix,sex,birth_date,death_date,birth_place,death_place,is_living,father,mother,ged_ids
+                Sample-346,no,no,John Henry,Sample,Sample,,M,1820-03-04,,"Springfield, Illinois",,no,Sample-120,Model-12,
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people:
+    get:
+      tags: [tree]
+      operationId: getPeople
+      summary: Several people at once, by WikiTree ID, as short summary rows.
+      description: |
+        Summary rows for a list of exact WikiTree IDs (as getPerson gives them: private
+        people first, then the WikiTree data), in the order given. IDs not in the tree are left out.
+        For filling in names of parents, children and the like.
+      parameters:
+        - name: ids
+          in: query
+          required: true
+          description: WikiTree IDs, exact, separated by ';' or ',' (at most 500).
+          schema:
+            type: string
+            minLength: 1
+          example: Example-101;Sample-242
+      responses:
+        '200':
+          description: *peopleCsv
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/pedigree:
+    get:
+      tags: [tree]
+      operationId: getPedigree
+      summary: A person's ancestors to a number of generations, numbered as on an Ahnentafel.
+      description: |
+        Everyone in the person's pedigree up to `generations` generations (1 = just the
+        person), from the WikiTree data and the private people as one tree with overrides
+        applied. Places are numbered as on an Ahnentafel: 1 is the person, 2n the father of
+        n, 2n + 1 the mother of n; a number missing means that parent is unknown.
+
+        In an endogamous tree one ancestor can fill several places: each place has its own
+        row, and `places` says how many places that person fills in the generations shown.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The person's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-101
+        - name: generations
+          in: query
+          required: false
+          description: How many generations to show, counting the person (default 5).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 12
+            default: 5
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per place, by generation.
+
+            Columns: n,generation,wikitree_id,places,given_names,last_name_birth,suffix,sex,birth_date,death_date,birth_place,is_living,ged_ids
+            - n: the Ahnentafel number; generation: 0 for the person, 1 for parents, ...
+            - places: how many places this person fills in the pedigree shown.
+            - ged_ids: their GEDmatch kits, separated by ';'.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                n,generation,wikitree_id,places,given_names,last_name_birth,suffix,sex,birth_date,death_date,birth_place,is_living,ged_ids
+                1,0,Tester-1,1,Tess,Tester,,F,,,,yes,A100001
+                2,1,Parent-1,1,Paul,Parent,,M,1900-01-01,,,no,
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /relationships:
+    get:
+      tags: [tree]
+      operationId: findRelationships
+      summary: Every way two people are related, closest first.
+      description: |
+        One row per independent ancestral line the two share: a most recent common ancestor,
+        or a couple of them (two who had a child together, which autosomal DNA cannot tell
+        apart). Common ancestors further up a line are left out, since the nearer one already
+        accounts for that relationship.
+
+        A line through one person where the couple is known is a half relationship. That is
+        the only kind of evidence that can name one person rather than a couple, so it is
+        reported on its own column.
+
+        `a_paths` and `b_paths` count the distinct descent paths from each person up to the
+        line's head: more than one means their own tree loops back on itself (pedigree
+        collapse) and the relationship is closer in effect than its label says. Several rows
+        mean several shared lines, which is what makes a segment hard to attribute in an
+        endogamous tree; treeCompleteness says whether one row is a fact or just a thin tree.
+      parameters:
+        - name: a
+          in: query
+          required: true
+          description: The first person's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-101
+        - name: b
+          in: query
+          required: true
+          description: The second person's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Model-206
+        - name: max_gens
+          in: query
+          required: false
+          description: How many generations up to look for common ancestors (default 15).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 20
+            default: 15
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per shared line, closest first. No rows means no
+            common ancestor within `max_gens`.
+
+            Columns: rank,relationship,half,ancestors,names,a_gens,b_gens,a_side,b_side,a_paths,b_paths
+            - relationship: in words, from a's side (2nd cousin once removed).
+            - half: yes when the line is one person and not a couple.
+            - ancestors: the line's head, or a couple joined by '+'.
+            - a_gens, b_gens: generations from each person up to the head.
+            - a_side, b_side: the parent of each person the line comes through.
+            - a_paths, b_paths: distinct descent paths up to the head.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                rank,relationship,half,ancestors,names,a_gens,b_gens,a_side,b_side,a_paths,b_paths
+                1,2nd cousin,no,Parent-1+Parent-2,Paul Parent + Pam Parent,3,3,Tester-1,Indb-4,1,1
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/tree-completeness:
+    get:
+      tags: [tree]
+      operationId: treeCompleteness
+      summary: How full each generation of a person's pedigree is.
+      description: |
+        The person's pedigree counted as places: generation g has 2**g places and `known` is
+        how many the tree fills. A thin tree is why a match can look like they share only one
+        line with you when they share several you have not found, so this is what says how
+        much weight findRelationships' rows can carry.
+
+        In an endogamous tree one person can fill several places, so `known` can exceed
+        `distinct_people`; `percent` is capped at 100.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The person's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-101
+        - name: generations
+          in: query
+          required: false
+          description: How many generations up to count (default 8).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 12
+            default: 8
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per generation above the person.
+
+            Columns: generation,slots,known,percent,distinct_people
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                generation,slots,known,percent,distinct_people
+                1,2,2,100.0,2
+                2,4,3,75.0,3
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/reconstruct:
+    post:
+      tags: [segments]
+      operationId: reconstructAncestors
+      summary: Work out which ancestors this tester's shared segments came down through, and store it.
+      description: |
+        Walks every segment the tester shares with a placed match up their tree and records
+        the ancestors it can be said to have passed through. Two kinds of evidence are used:
+
+        - `parent`: an ancestor on the path has tested. Sharing the segment with the same
+          match puts it on their side; being compared with that match and not sharing it
+          rules their side out and leaves their spouse. No tree reasoning, so endogamy
+          cannot touch it: this is what reconstructs an untested grandmother from a tested
+          grandfather.
+        - `named`: every line the tester and the match share in the whole tree runs through
+          the same parent, so the segment came down that side. That covers a match related
+          once and a match who is an endogamous tangle on one side of the family alike.
+          Where that line is one person rather than a couple, it names that person.
+
+        The walk stops where the lines part, and where a line's head is a couple, so a
+        segment that can only be narrowed to one of a couple stays with the last ancestor
+        that was certain. A named step is only called confirmed when two branches of descent
+        put the same stretch there, counting only matches who share one line with the tester:
+        several lines agreeing on a side is a sound step, but it rests on the tree being
+        complete. Chromosome 23 (the X) is left out, since it descends by its own rules.
+
+        Running it again replaces what this tester's kits contributed and leaves other
+        testers' assignments alone, so it can be run after every import.
+
+        The ancestors reported are the ones without DNA of their own here. Anyone with a kit
+        on a site that gives segments is walked through and recorded, since that is what puts
+        a stretch on one side or the other (see chromosomeSides), but is not reported as a
+        reconstructed ancestor: their kit already holds what a reconstruction would estimate.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The tester's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-101
+        - name: min_cm
+          in: query
+          required: false
+          description: Segments below this many cM are not used (default 7).
+          schema:
+            type: number
+            minimum: 1
+            default: 7
+        - name: max_gens
+          in: query
+          required: false
+          description: |
+            How far above the tester to assign to. The default, 15, is as far as the
+            evidence reaches: each step has to be earned, so the walk stops on its own
+            where the lines part or an ancestor's kit runs out. Lower it to keep a run to
+            the nearer generations (3 is great-grandparents).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 15
+            default: 15
+        - name: min_overlap
+          in: query
+          required: false
+          description: |
+            How much two matches' segments must overlap, in cM, before a comparison that
+            found nothing between them counts as saying they are on opposite copies
+            (default 10). Below it, "no match" only means the two share less than the site
+            would have reported, which says nothing. The sites' own floors are lower (about
+            7 cM on GEDmatch, 8 on MyHeritage), but a stretch that only just clears one is
+            where the reading is least dependable. See segmentSides.
+          schema:
+            type: number
+            minimum: 0
+            default: 10
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per ancestor anything was assigned to.
+
+            Columns: ancestor,name,gens,segments,cm,confirmed,provisional,built_at
+            - cm: the ancestor's reconstructed total, overlapping readings counted once.
+            - confirmed: assignments by a tested ancestor, or backed by two lines of descent.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                ancestor,name,gens,segments,cm,confirmed,provisional,built_at
+                Example-102,Robert Example,,41,2500.0,41,0,
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/sides:
+    get:
+      tags: [segments]
+      operationId: chromosomeSides
+      summary: This tester's chromosomes labelled by which parent each stretch came from.
+      description: |
+        Reads the stored reconstruction (see reconstructAncestors) and reports every stretch
+        of this tester's DNA that has been put on a copy of a chromosome and assigned to one
+        of their parents.
+
+        A tested child of theirs is what makes this possible: the child has one of the two
+        copies at every locus, so a match who shares a stretch with the tester and with the
+        child is on that copy, and a match compared with the child who does not share it
+        there is on the other one. No raw files are needed; the match lists are enough.
+
+        Where a parent's stretches switch copy along a chromosome, that switch is a crossover
+        in the meiosis that made the child, so the two labels sit side by side rather than
+        contradicting each other.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The tester's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-103
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per stretch, by chromosome and position.
+
+            Columns: chromosome,start_pos,end_pos,side,name,copy,reference,segments,cm,conflict
+            - side, name: the parent this stretch came through.
+            - copy: transmitted or untransmitted, named from the reference child's side.
+            - reference: that child. The two copy names mean nothing without them.
+            - segments: how many shared segments the stretch was merged from.
+            - cm: its length, overlapping readings counted once.
+            - conflict: blank, or what an overlapping stretch says instead. One copy is one
+              parent's at a given place, so the same copy cannot be two parents and one
+              parent cannot hold both copies: either a match is placed on the wrong side, or
+              a segment's edges are off. Worth looking at rather than hiding.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                chromosome,start_pos,end_pos,side,name,copy,reference,segments,cm,conflict
+                1,150000000,180000000,Example-104,George P. Example,transmitted,Example-102,4,38.2,
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/segment-sides:
+    get:
+      tags: [segments]
+      operationId: segmentSides
+      summary: Which copy of a chromosome each of this tester's shared segments sits on.
+      description: |
+        Reads what the last reconstruction worked out (see reconstructAncestors) from the
+        matches' own comparisons with each other.
+
+        Two matches who both share a stretch of one of the tester's chromosomes are on the
+        same copy of it if they share that stretch with each other, and on opposite copies
+        if they were compared and share nothing there. The second is the stronger statement:
+        a positive match between two matches can be real and still be about a line of their
+        own, which in an endogamous family is likely, while a comparison that came back
+        empty cannot be anything else. So the opposite statements are applied first and a
+        same-copy statement only where it does not contradict one.
+
+        Chaining the statements sorts each chromosome's matches into clusters; `3a` and `3b`
+        are the two copies one cluster covers. A whole chromosome is solved at once, since a
+        copy does not change hands along it. A cluster with a member whose side is already
+        known takes that parent, and everything at the other parity takes the other parent.
+
+        A no-match only means "nothing above the site's floor", so an overlap shorter than
+        min_overlap (reconstructAncestors) makes no statement at all.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The tester's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-101
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per segment, by chromosome and position.
+
+            Columns: chromosome,start_pos,end_pos,cm,match,name,kit,site,cluster,side,side_name,strength,firm_links,soft_links
+            - match, name, kit: the match this segment is shared with.
+            - cluster: which copy of the chromosome, as a cluster letter pair (3a / 3b).
+            - side, side_name: the parent, where something anchored the cluster.
+            - strength: firm when the chain to the anchor is made of no-match statements
+              alone, soft when a shared stretch is load-bearing somewhere in it.
+            - firm_links, soft_links: how many statements of each kind hold this segment in
+              its cluster.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                chromosome,start_pos,end_pos,cm,match,name,kit,site,cluster,side,side_name,strength,firm_links,soft_links
+                3,112500000,141000000,24.6,Sample-212,Ruth Sample,SK1000001,GEDmatch,3b,Example-104,George P. Example,firm,3,0
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/side-conflicts:
+    get:
+      tags: [segments]
+      operationId: sideConflicts
+      summary: Statements about this tester's segments that cannot all be true.
+      description: |
+        The statements behind segmentSides sort each chromosome's matches onto two copies.
+        Where following them round a cycle asks one segment to be on both copies at once,
+        the statement that did not fit is recorded here instead of being resolved.
+
+        One of the statements in such a cycle is wrong, and which one is worth knowing: a
+        segment that is identical by state rather than inherited, two readings of a stretch
+        merged into one row, a kit that holds more than one person's DNA, or a match placed
+        on the wrong side of the tree. Stored by the last reconstruction run.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The tester's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-101
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per statement that did not fit.
+
+            Columns: chromosome,start_pos,end_pos,overlap_cm,match_a,name_a,match_b,name_b,says,against
+            - start_pos, end_pos, overlap_cm: the stretch the two matches have in common.
+            - says: what this statement claims, same or opposite copy.
+            - against: what the statements already applied had settled.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                chromosome,start_pos,end_pos,overlap_cm,match_a,name_a,match_b,name_b,says,against
+                3,112500000,118400000,8.1,Model-55,Lee Model,Demo-31,Carl Demo,same,opposite
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/reconstruction-gaps:
+    get:
+      tags: [segments]
+      operationId: reconstructionGaps
+      summary: Comparisons that would decide where a segment came from, but have not been downloaded.
+      description: |
+        Runs the same walk as reconstructAncestors without storing anything, and lists the
+        pairs of matches it wanted to compare and could not.
+
+        At a fork (a match related two ways, whose lines part above some ancestor) a third
+        person on only one of those lines can say which way a stretch came, but only if they
+        share it with the match as well as with the tester. Where that pair has never been
+        compared, the tie stays unbroken, and the pair is listed here.
+
+        A match who has never been compared with the tester's own tested child is listed too:
+        that comparison would put every segment they share onto one copy of a chromosome or
+        the other, which is often enough to name the side on its own. Downloading those
+        comparisons (see planComparisons) and running the reconstruction again will place
+        more DNA.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The tester's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-101
+        - name: min_cm
+          in: query
+          required: false
+          description: Segments below this many cM are not used (default 7).
+          schema:
+            type: number
+            minimum: 1
+            default: 7
+        - name: max_gens
+          in: query
+          required: false
+          description: How far above the tester to assign to (default 15, as far as the evidence reaches).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 15
+            default: 15
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per pair of matches worth comparing, most forks
+            first.
+
+            Columns: match_a,match_b,kits_a,kits_b,forks,at
+            - kits_a, kits_b: their kits on sites that give segments, ';' separated, each
+              written "<kit> (<site>)". A pair is only worth entering into GEDmatch's
+              Multiple Kit Analysis when both sides have a GEDmatch kit; on any other site a
+              comparison is one match page at a time.
+            - forks: how many ancestors a tie there is waiting on.
+            - at: those ancestors.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                match_a,match_b,kits_a,kits_b,forks,at
+                Demo-62,Model-20,F600006 (GEDmatch),G700007 (GEDmatch),1,Model-205
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/side-evidence:
+    get:
+      tags: [segments]
+      operationId: sideEvidence
+      summary: The statements behind this tester's segment sides, one row each.
+      description: |
+        Every pair of this tester's overlapping segments whose two matches have been compared
+        with each other: what their comparison says (`same` or `opposite` copy), how much
+        DNA the two stretches have in common, and whether the statement was applied or
+        dropped for contradicting one already in. It is how a surprising side is checked:
+        narrow it to one match and read what put them where they are.
+
+        Pairs that were never compared make no statement and are not here, and neither do
+        pairs whose comparison is only a total with no segments downloaded, since where they
+        share is exactly what has not been looked at. An overlap shorter than `min_overlap`
+        makes no statement either.
+
+        This works the statements out afresh rather than reading what the last run stored,
+        so it takes about as long as a reconstruction; narrow it with `match` and
+        `chromosomes`.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The tester's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-101
+        - name: match
+          in: query
+          required: false
+          description: Only statements this match is in.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Sample-212
+        - name: chromosomes
+          in: query
+          required: false
+          description: Only these chromosomes, 1-22 and X, separated by commas.
+          schema:
+            type: string
+            minLength: 1
+          example: "3"
+        - name: min_cm
+          in: query
+          required: false
+          description: Segments below this many cM are not used (default 7).
+          schema:
+            type: number
+            minimum: 1
+            default: 7
+        - name: max_gens
+          in: query
+          required: false
+          description: How far above the tester the walk may reach (default 15).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 15
+            default: 15
+        - name: min_overlap
+          in: query
+          required: false
+          description: |
+            How much two segments must have in common, in cM, before a comparison that found
+            nothing between them says anything (default 10).
+          schema:
+            type: number
+            minimum: 0
+            default: 10
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per statement, by chromosome and position.
+
+            Columns: chromosome,start_pos,end_pos,overlap_cm,match_a,name_a,a_cm,cluster_a,match_b,name_b,b_cm,cluster_b,says,applied
+            - start_pos, end_pos, overlap_cm: the stretch the two have in common, which is
+              what their own comparison had to find.
+            - a_cm, b_cm: each one's whole segment with the tester.
+            - cluster_a, cluster_b: the copy each ended up on (3a / 3b).
+            - says: what their comparison says, same or opposite copy.
+            - applied: no where it contradicted the statements already in.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                chromosome,start_pos,end_pos,overlap_cm,match_a,name_a,a_cm,cluster_a,match_b,name_b,b_cm,cluster_b,says,applied
+                3,120000000,141000000,17.8,Sample-212,Ruth Sample,24.6,3a,Example-104,Robert Example,26.1,3b,opposite,yes
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /reconstructions:
+    get:
+      tags: [segments]
+      operationId: listReconstructions
+      summary: Every ancestor some DNA has been put back together for.
+      description: |
+        One row per reconstructed ancestor, with how much of them is accounted for. Same
+        columns as reconstructAncestors.
+
+        Anyone with a kit of their own on a site that gives segments is left out: their DNA
+        is here, so getKitMatches and getSharedSegments say outright what rebuilding them
+        from a descendant's matches could only infer. The segments assigned to them are kept
+        and getReconstruction still serves them, because which parent a stretch came through
+        is what chromosomeSides reads.
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per ancestor, most DNA first.
+
+            Columns: ancestor,name,gens,segments,cm,confirmed,provisional,built_at
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                ancestor,name,gens,segments,cm,confirmed,provisional,built_at
+                Example-102,Robert Example,,41,2500.0,41,0,2026-12-17 00:00:00+00
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/reconstruction:
+    get:
+      tags: [segments]
+      operationId: getReconstruction
+      summary: The segments assigned to one ancestor, and where each came from.
+      description: |
+        Every stretch of DNA assigned to this person, with the match it was seen in, the kit
+        of the tester it came through, the site, how it was assigned and how many lines of descent
+        back it. Positions are GRCh37 (build 37), as stored.
+
+        For someone who tested, these rows are not a reconstruction of them — they are the
+        record of which of a descendant's stretches came down through them, which is what
+        chromosomeSides reads. Their own DNA is in their kit. They are left out of
+        listReconstructions and of what reconstructAncestors reports for that reason.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The ancestor's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Example-105
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per assigned segment, by chromosome and position.
+
+            Columns: ancestor,chromosome,start_pos,end_pos,cm,method,confidence,lines,copy,reference_kit,base_kit,match_kit,match_person,site
+            - copy: which of the tester's two copies the segment sits on, where a tested
+              child of theirs settles it: transmitted (the copy that child has) or
+              untransmitted. Blank when no child is tested, or that match was never
+              compared with them.
+            - reference_kit: the child's kit the copy is named from.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                ancestor,chromosome,start_pos,end_pos,cm,method,confidence,lines,copy,reference_kit,base_kit,match_kit,match_person,site
+                Example-105,1,1000000,5000000,9.4,named,provisional,1,transmitted,C300003,A100001,D400004,Unknown-0004,GEDmatch
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /segments/import:
+    post:
+      tags: [kits]
+      operationId: importSegments
+      summary: Import a GEDmatch or MyHeritage segment download, or a saved 23andMe comparison page, sent as the request body.
+      description: |
+        Used by the web app's upload page. The body is the downloaded CSV as text, or a saved 23andMe page (.mhtml or
+        .html); which site it is from is read from its content.
+
+        GEDmatch (csvsegmatch_.csv): `kits` is the kit list entered on GEDmatch, first kit
+        first (the kit line from planComparisons works). The first kit was compared against
+        every other kit, so each of those pairs with no rows in the file is recorded as
+        compared and sharing nothing.
+
+        MyHeritage ("Shared DNA segments of A and B"): `kits` is exactly two MyHeritage kits,
+        the file's first name first. The file is one pair and lists only what they share, so
+        nothing is recorded as sharing nothing. The file's names are checked against the kits
+        (the person's name, or a name in the kit's notes) and the segments' RSIDs are stored.
+
+        23andMe (no download): the DNA Relatives comparison page saved from the browser, read
+        from its Detailed segment data table, your profile against up to three relatives, so up
+        to three pairs. As for MyHeritage, leave `kits` out and the names are matched to
+        23andMe kits (the first must be one of your own tests); given, the kits are yours first,
+        then the relatives in the page's order. Completely identical rows are left out (the
+        half-identical segment covers them) and nothing is recorded as sharing nothing.
+
+        All or nothing: segments already stored are skipped.
+      parameters:
+        - name: kits
+          in: query
+          required: false
+          description: |
+            The compared kits, separated by commas or spaces, named as searchKits names them
+            (a GEDmatch number, or the kit_id of a kit on another site). Required for a
+            GEDmatch file: every kit in the run, first kit first. For a MyHeritage file leave
+            it out and the two kits are read off the file's own names (the first must be one
+            of your own tests, `managed`); give the two kits, the file's first name first, only
+            if that fails.
+          schema:
+            type: string
+            minLength: 1
+          example: A100001,B200002,C300003
+        - name: mine
+          in: query
+          required: false
+          description: |
+            A MyHeritage file or 23andMe page only, with `kits` left out: your own test the file
+            came from, used if the file's first name finds no kit (or more than one). A name
+            that finds a different kit stops the import. Ignored for a GEDmatch file.
+          schema:
+            type: string
+            minLength: 1
+          example: "295"
+        - name: match
+          in: query
+          required: false
+          description: |
+            A MyHeritage file only (or a 23andMe page with one relative), with `kits` left out:
+            the match's kit, used as `mine` is, for the file's second name (the web app sets it
+            when the upload page is opened from a kit).
+          schema:
+            type: string
+            minLength: 1
+          example: "298"
+        - name: dry_run
+          in: query
+          required: false
+          description: Only report what would be stored.
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema:
+              type: string
+          text/html:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: |
+            JSON: `site`; `first_kit`; `kits`; `names` (a MyHeritage file's two names, or a
+            23andMe page's, yours first); `pairs`,
+            each with `pair`, `action` and, for pairs with segments, `segments`, `new` and
+            `total_cm`; `summary`; `message`; `dry_run` when nothing was written.
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /segments/no-match:
+    post:
+      tags: [kits]
+      operationId: recordNoMatch
+      summary: Record that a MyHeritage match page was checked and has no shared segments.
+      description: |
+        MyHeritage lists only what a pair shares, so a match page with nothing to download
+        leaves no file. This records the pair as compared and sharing nothing (result
+        `no match`, total 0), dated today, so it stops showing as a download still to do
+        (planComparisons, reconstructionGaps). `mine` must be one of your own MyHeritage tests
+        (`managed`) and `match` another MyHeritage kit. Refused if the pair already has
+        segments stored; a pair already recorded as no match is left as it is.
+      parameters:
+        - name: mine
+          in: query
+          required: true
+          description: Your own MyHeritage test the match page is on (its kit_id).
+          schema:
+            type: string
+            minLength: 1
+          example: "295"
+        - name: match
+          in: query
+          required: true
+          description: The match's MyHeritage kit (its kit_id).
+          schema:
+            type: string
+            minLength: 1
+          example: "298"
+        - name: dry_run
+          in: query
+          required: false
+          description: Only report what would be recorded.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: |
+            JSON, as importSegments gives it: `site`; `first_kit`; `kits`; `pairs` (the one
+            pair, with `pair`, `action` and `checked`, the date); `summary`; `message`;
+            `dry_run` when nothing was written.
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}:
+    get:
+      tags: [tree]
+      operationId: getPerson
+      summary: Look up one person in the tree (the WikiTree data and the private people as one).
+      description: |
+        One person by WikiTree ID, real or made up, from the private people or the WikiTree
+        data: their details, parents and children, their kits and the haplogroups those
+        reported. Use it to check someone's sex, dates or parents before linking people.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The person's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Demo-57
+      responses:
+        '200':
+          description: |
+            CSV: the header row and the person's row.
+
+            Columns: wikitree_id,private,placeholder,given_names,last_name_birth,suffix,sex,birth_date,birth_place,death_date,death_place,is_living,father,mother,children,ged_ids,kits,haplogroups,tags,notes
+            - private: yes for a private person (living, kept off WikiTree), no for the WikiTree data.
+            - placeholder: yes when the wikitree_id is made up.
+            - birth_date, death_date: as far as known (1780, 1780-12 or 1780-12-01); a private
+              person has only a birth year.
+            - children, ged_ids (their GEDmatch kits): separated by ';'.
+            - kits: every kit of theirs, as `<GEDmatch # or kit_id> (<site>)`, separated by ';'.
+            - haplogroups: what their kits reported, as Y:haplogroup / mt:haplogroup,
+              separated by ';' (searchKits with wikitree_id has the kits).
+            - tags: labels on the person (tagPerson), separated by ';'.
+            Any other blank cell means not known / not recorded.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                wikitree_id,private,placeholder,given_names,last_name_birth,suffix,sex,birth_date,birth_place,death_date,death_place,is_living,father,mother,children,ged_ids,kits,haplogroups,tags,notes
+                Demo-57,no,no,Helen M,Demo,,F,1901-02-03,"Springfield, Illinois, United States",1980-04-05,"Gibson, Springfield, Illinois, United States",no,Demo-51,Model-132,Model-0001,,,,,,
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /tree-private:
+    get:
+      tags: [tree]
+      operationId: listPrivatePeople
+      summary: List the private people (the private extension of the tree).
+      description: |
+        Every private person: people kept in your own database because they cannot be
+        recorded on WikiTree (usually living testers and their living parents), with their
+        parent links and the kits placed on them.
+      responses:
+        '200':
+          description: &privateCsv |
+            CSV: a header row, then one row per private person.
+
+            Columns: wikitree_id,placeholder,given_names,last_name_birth,suffix,sex,birth_year,is_living,father,mother,ged_ids,notes
+            - wikitree_id: their real WikiTree ID, or a made-up one with a leading zero in the
+              number (Tester-0001), which WikiTree never issues.
+            - placeholder: yes when the wikitree_id is made up.
+            - father, mother: WikiTree IDs, in the WikiTree data or private people themselves.
+            - ged_ids: this person's GEDmatch kits, separated by ';'.
+            Any other blank cell means not known / not recorded.
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/PrivatePeopleCsv'
+              example: |
+                wikitree_id,placeholder,given_names,last_name_birth,suffix,sex,birth_year,is_living,father,mother,ged_ids,notes
+                Tester-0001,yes,,Tester,,M,,yes,Tester-123,Mother-45,,father of ABC123
+                Tester-0002,yes,Ann,Tester,,M,,yes,Tester-0001,,ABC123,
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+    post:
+      tags: [tree]
+      operationId: addPrivatePerson
+      summary: Add a private person to the tree.
+      description: |
+        Add someone who cannot be recorded on WikiTree (usually a living tester, or a living
+        parent between a tester and their grandparents) to the private extension of the tree.
+
+        Give `wikitree_id` if they have a real WikiTree ID; otherwise give
+        `last_name_birth` and a made-up ID is assigned (Surname-0001, then -0002, ...).
+        For a tester known only through grandparents, add the in-between parent first (with
+        the grandparents as father/mother), then the tester with that parent.
+
+        father and mother must already be in the tree (the WikiTree data or private people).
+        Unknown values are left out, never guessed. A tester's kits are then added to them
+        (addKit with their wikitree_id).
+      parameters:
+        - $ref: '#/components/parameters/new_wikitree_id'
+        - $ref: '#/components/parameters/given_names'
+        - $ref: '#/components/parameters/last_name_birth'
+        - $ref: '#/components/parameters/suffix'
+        - $ref: '#/components/parameters/sex'
+        - $ref: '#/components/parameters/birth_year'
+        - $ref: '#/components/parameters/is_living'
+        - $ref: '#/components/parameters/father'
+        - $ref: '#/components/parameters/mother'
+        - $ref: '#/components/parameters/notes'
+      responses:
+        '201':
+          description: &privateOneCsv |
+            CSV: the header row and the person's row as they are now stored (columns as
+            listPrivatePeople).
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/PrivatePeopleCsv'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /tree-private/{wikitree_id}:
+    patch:
+      tags: [tree]
+      operationId: updatePrivatePerson
+      summary: Change a private person's details or parents.
+      description: |
+        Only the values given are changed; the rest stay as they are. To blank a value,
+        name it in `clear`. father and mother must already be in the tree (the WikiTree data
+        or private people). Their kits show the new name and sex straight away.
+      parameters:
+        - $ref: '#/components/parameters/private_id'
+        - $ref: '#/components/parameters/given_names'
+        - $ref: '#/components/parameters/last_name_birth'
+        - $ref: '#/components/parameters/suffix'
+        - $ref: '#/components/parameters/sex'
+        - $ref: '#/components/parameters/birth_year'
+        - $ref: '#/components/parameters/is_living'
+        - $ref: '#/components/parameters/father'
+        - $ref: '#/components/parameters/mother'
+        - $ref: '#/components/parameters/notes'
+        - name: clear
+          in: query
+          required: false
+          description: |
+            Fields to blank (set to not known), separated by commas: any of given_names,
+            last_name_birth, suffix, sex, birth_year, is_living, father, mother, notes.
+          schema:
+            type: string
+            minLength: 1
+          example: father,notes
+      responses:
+        '200':
+          description: *privateOneCsv
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/PrivatePeopleCsv'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+    delete:
+      tags: [tree]
+      operationId: deletePrivatePerson
+      summary: Remove a private person who was added by mistake.
+      description: |
+        Refused while anyone still uses them: a private person naming them as father or
+        mother, or a kit placed on them.
+      parameters:
+        - $ref: '#/components/parameters/private_id'
+      responses:
+        '200':
+          description: 'JSON: {"deleted": "<wikitree_id>"}.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /tree-private/{wikitree_id}/rename:
+    post:
+      tags: [tree]
+      operationId: renamePrivatePerson
+      summary: Give a private person a new WikiTree ID, e.g. their real one in place of a made-up one.
+      description: |
+        Changes the ID everywhere it is used: the person and their children's father/mother
+        links. Kits placed on them follow automatically (they link by number).
+      parameters:
+        - $ref: '#/components/parameters/private_id'
+        - name: new_id
+          in: query
+          required: true
+          description: The new WikiTree ID.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Tester-2001
+      responses:
+        '200':
+          description: *privateOneCsv
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/PrivatePeopleCsv'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /merge/preview:
+    get:
+      tags: [tree]
+      operationId: previewMerge
+      summary: Show what merging a duplicate profile into another would do, without doing it.
+      description: |
+        For two profiles that turn out to be one person, usually a private placeholder
+        (Surname-0001) made before the person was found or added on WikiTree, or two private
+        profiles. The duplicate must be private (merge two WikiTree profiles on WikiTree); the
+        survivor can be private or in the WikiTree data.
+
+        Returns what each side holds (fields, kits, tags, children, reconstruction,
+        documented ties), each field compared (status same / keep: only the survivor has it /
+        fill: only the duplicate has it, taken by default / conflict: both have different
+        values), any stored comparison between one's kits and the
+        other's, warnings, `blocked` (why the merge is refused, or blank) and `needs_choice`
+        (what mergePeople must be told: take= or keep=). A WikiTree survivor's own details come
+        from the WikiTree data, so only its parents are editable (as a parent override).
+      parameters:
+        - $ref: '#/components/parameters/merge_duplicate'
+        - $ref: '#/components/parameters/merge_survivor'
+      responses:
+        '200':
+          description: The comparison, as JSON.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [duplicate, survivor, fields, cross_matches, warnings, blocked, needs_choice]
+                properties:
+                  duplicate:
+                    type: object
+                  survivor:
+                    type: object
+                  fields:
+                    type: array
+                    items:
+                      type: object
+                  cross_matches:
+                    type: array
+                    items:
+                      type: object
+                  warnings:
+                    type: array
+                    items:
+                      type: string
+                  blocked:
+                    type: string
+                  needs_choice:
+                    type: array
+                    items:
+                      type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /merge:
+    post:
+      tags: [tree]
+      operationId: mergePeople
+      summary: Merge a duplicate private profile into the one that stays.
+      description: |
+        Moves everything from the duplicate to the survivor in one transaction: kits (with
+        their matches and segments), tags, the reconstruction (the survivor's own stays if it
+        has one; the duplicate's is then dropped), children's parent links and documented ties. Then the duplicate's private row is deleted. Every row changed or
+        deleted is kept, as it was, in the merge record (listMerges).
+
+        Refused (409) until each field in previewMerge's `needs_choice` is decided: take=
+        uses the duplicate's value, keep= keeps the survivor's. A field only the duplicate has
+        is taken unless named in keep=; notes where both have some are kept both unless named
+        in take= or keep=. Refused if either is an ancestor of the other.
+      parameters:
+        - $ref: '#/components/parameters/merge_duplicate'
+        - $ref: '#/components/parameters/merge_survivor'
+        - name: take
+          in: query
+          required: false
+          description: Comma-separated fields to take from the duplicate (given_names, last_name_birth, suffix, sex, birth_year, is_living, father, mother, notes).
+          schema:
+            type: string
+            minLength: 1
+          example: birth_year,father
+        - name: keep
+          in: query
+          required: false
+          description: Comma-separated fields to keep from the survivor.
+          schema:
+            type: string
+            minLength: 1
+          example: given_names
+        - name: both
+          in: query
+          required: false
+          description: notes, to keep both sides' notes (the default where both have some).
+          schema:
+            type: string
+            minLength: 1
+          example: notes
+      responses:
+        '200':
+          description: |
+            JSON: merge_id, merged_at, duplicate, survivor, how many of each kind of row moved
+            (kits, tags, private_children,
+            override_children, documented_ties, reconstructions_moved/dropped, ...), fields_set / override_set, warnings and a message.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [merge_id, duplicate, survivor, message]
+                properties:
+                  merge_id:
+                    type: integer
+                  duplicate:
+                    type: string
+                  survivor:
+                    type: string
+                  message:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /merges:
+    get:
+      tags: [tree]
+      operationId: listMerges
+      summary: List past profile merges, newest first.
+      description: |
+        Each merge done by mergePeople. The rows it changed, as they were, are kept in
+        dna.person_merges.before (not shown here) for looking at or undoing by hand.
+      parameters:
+        - name: wikitree_id
+          in: query
+          required: false
+          description: Only merges this person was in (as duplicate or survivor).
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Sample-254
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per merge.
+
+            Columns: merge_id,merged_at,duplicate,survivor,summary (kind=count; ...)
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /tags:
+    get:
+      tags: [kits]
+      operationId: listTags
+      summary: List every tag, with how many people carry it.
+      description: |
+        Every label in the tags table, alphabetically (ignoring case), including any that
+        nobody carries any more. Tags are on people (the tester), added and removed with
+        tagPerson; a new label is created the first time someone gets it. Kit searches and
+        tools that take a `tag` read it through the kit's person.
+      responses:
+        '200':
+          description: |
+            CSV: a header row, then one row per tag.
+
+            Columns: tag,people
+            - people: how many people carry the tag (0 if nobody does).
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/TagsCsv'
+              example: |
+                tag,people
+                Maternal,16
+                Paternal,204
+                Research,48
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/tags:
+    patch:
+      tags: [kits]
+      operationId: tagPerson
+      summary: Add or take off tags (Paternal, Maternal, Research...) on a person.
+      description: |
+        Tags describe the tester, so they are on the person, in the WikiTree data or the
+        private people, not on a kit. Their kits carry them in searchKits and every tool that
+        takes a `tag`. New labels are created; removing is case-insensitive.
+      parameters:
+        - name: wikitree_id
+          in: path
+          required: true
+          description: The person's WikiTree ID (real or made up), case-insensitive.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+          example: Unknown-0002
+        - name: add_tags
+          in: query
+          required: false
+          description: Labels to add, separated by ';'.
+          schema:
+            type: string
+            minLength: 1
+          example: Research
+        - name: remove_tags
+          in: query
+          required: false
+          description: Labels to take off, separated by ';'.
+          schema:
+            type: string
+            minLength: 1
+          example: Paternal
+      responses:
+        '200':
+          description: |
+            CSV: the header row and one row: wikitree_id, and the tags the person has now,
+            separated by ';'.
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                wikitree_id,tags
+                Unknown-0002,Research
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /tree-overrides:
+    get:
+      tags: [tree]
+      operationId: listParentOverrides
+      summary: List parent links made on WikiTree that the WikiTree data doesn't have yet.
+      description: |
+        Every parent override: a father and/or mother for someone in the WikiTree data,
+        applied over WikiTree's own parents everywhere (getPerson, searches,
+        haplogroups) until the WikiTree data catches up. `status` compares each with the WikiTree data;
+        report any row that is not `pending`, since those need a decision.
+      responses:
+        '200':
+          description: &overridesCsv |
+            CSV: a header row, then one row per override.
+
+            Columns: wikitree_id,father,mother,status,wikitree_father,wikitree_mother,created,updated,note
+            - father, mother: the override's parents (blank = WikiTree's parent is used).
+            - status: `pending` (the WikiTree data has no parent there yet), `WikiTree caught up, can
+              delete` (the WikiTree data now has the same parents; delete the row),
+              `WikiTree disagrees` (the WikiTree data has a different parent; the override still wins:
+              check which is right), or `not in the WikiTree data` (the person was merged or renamed
+              on WikiTree).
+            - wikitree_father, wikitree_mother: the parents the WikiTree data itself records.
+            - created, updated: dates the override was added and last changed.
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/OverridesCsv'
+              example: |
+                wikitree_id,father,mother,status,wikitree_father,wikitree_mother,created,updated,note
+                Demo-2,,Model-30,pending,,,2026-11-15,2026-11-15,added on WikiTree 2026-11-15
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /tree-overrides/{wikitree_id}:
+    put:
+      tags: [tree]
+      operationId: setParentOverride
+      summary: Record a parent link made on WikiTree that the WikiTree data doesn't have yet.
+      description: |
+        For someone in the WikiTree data whose father or mother was added or corrected on
+        WikiTree since the WikiTree data was last updated. Adds the override, or replaces this person's
+        existing one (give every parent it should set). The parents must already be in the
+        tree (the WikiTree data or private people). If the WikiTree data already has the parents given, an
+        existing override is removed so WikiTree's show (status "removed (WikiTree has these)");
+        with no override it is a 409. For a private person, use updatePrivatePerson.
+      parameters:
+        - $ref: '#/components/parameters/override_id'
+        - $ref: '#/components/parameters/father'
+        - $ref: '#/components/parameters/mother'
+        - name: note
+          in: query
+          required: false
+          description: |
+            Free-text note, e.g. when and why the link was made on WikiTree. Left out when
+            replacing, the stored note is kept.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: *overridesCsv
+          content:
+            text/csv:
+              schema:
+                $ref: '#/components/schemas/OverridesCsv'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+    delete:
+      tags: [tree]
+      operationId: deleteParentOverride
+      summary: Remove a parent override, e.g. once the WikiTree data has caught up.
+      parameters:
+        - $ref: '#/components/parameters/override_id'
+      responses:
+        '200':
+          description: 'JSON: {"deleted": "<wikitree_id>"}.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+components:
+  parameters:
+    merge_duplicate:
+      name: duplicate
+      in: query
+      required: true
+      description: WikiTree ID of the private profile to merge away.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Unknown-0001
+    merge_survivor:
+      name: survivor
+      in: query
+      required: true
+      description: WikiTree ID of the profile that stays (private or in the WikiTree data).
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Sample-0001
+    kit_ref_path:
+      name: kit
+      in: path
+      required: true
+      description: |
+        GEDmatch kit #, case-insensitive; or, for a kit that isn't a GEDmatch kit, its kit_id
+        (digits only, from searchKits).
+      schema:
+        $ref: '#/components/schemas/GedId'
+      example: ABC123
+    kit_ged_id:
+      name: ged_id
+      in: query
+      required: false
+      description: GEDmatch kit #, one or two letters then digits, case-insensitive.
+      schema:
+        $ref: '#/components/schemas/GedId'
+      example: AB1234567
+    kit_path:
+      name: ged_id
+      in: path
+      required: true
+      description: GEDmatch kit #, alphanumeric, case-insensitive
+      schema:
+        $ref: '#/components/schemas/GedId'
+      example: ABC123
+    kit_site:
+      name: site
+      in: query
+      required: false
+      description: |
+        Where the test is: GEDmatch, Ancestry, 23andMe, FTDNA or MyHeritage (any case).
+        Required, except that with a ged_id it is GEDmatch. If the company isn't known, give
+        the likeliest and say in notes that it is a guess.
+      schema:
+        type: string
+        minLength: 1
+      example: Ancestry
+    kit_ftdna_kit:
+      name: ftdna_kit
+      in: query
+      required: false
+      description: An FTDNA kit's kit number at FTDNA.
+      schema:
+        type: string
+        minLength: 1
+      example: "123456"
+    kit_mh_id:
+      name: mh_id
+      in: query
+      required: false
+      description: A MyHeritage kit's MyHeritage DNA kit ID.
+      schema:
+        type: string
+        minLength: 1
+    kit_ancestry_id:
+      name: ancestry_id
+      in: query
+      required: false
+      description: |
+        The tester's Ancestry DNA test ID: the UUID in an Ancestry match page's URL. Any case;
+        it is stored and shown in lower case.
+      schema:
+        type: string
+        minLength: 1
+      example: 0000abcd-0000-4000-8000-000000000001
+    kit_person:
+      name: wikitree_id
+      in: query
+      required: true
+      description: |
+        The person the kit belongs to (WikiTree ID, real or made up), who must already be in
+        the WikiTree data or the private people.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Example-101
+    move_to:
+      name: wikitree_id
+      in: query
+      required: false
+      description: |
+        Move the kit to this person (WikiTree ID, real or made up), who must already be in
+        the WikiTree data or the private people.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Example-101
+    y_haplogroup:
+      name: y_haplogroup
+      in: query
+      required: false
+      description: |
+        The Y haplogroup the kit's test reported, as the testing company wrote it. Not on a
+        kit of someone recorded as female.
+      schema:
+        type: string
+        minLength: 1
+      example: R-M269
+    mt_haplogroup:
+      name: mt_haplogroup
+      in: query
+      required: false
+      description: The mtDNA haplogroup the kit's test reported, as the testing company wrote it.
+      schema:
+        type: string
+        minLength: 1
+      example: H1a
+    private_id:
+      name: wikitree_id
+      in: path
+      required: true
+      description: The private person's WikiTree ID (real or made up), case-insensitive.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Tester-0001
+    override_id:
+      name: wikitree_id
+      in: path
+      required: true
+      description: WikiTree ID of the person in the WikiTree data whose parents the override sets.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Demo-2
+    new_wikitree_id:
+      name: wikitree_id
+      in: query
+      required: false
+      description: |
+        Their real WikiTree ID, if they have one. Leave out to have a made-up one assigned
+        from last_name_birth.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Tester-2001
+    given_names:
+      name: given_names
+      in: query
+      required: false
+      description: All first names, middle names after a space.
+      schema:
+        type: string
+        minLength: 1
+      example: Ann
+    last_name_birth:
+      name: last_name_birth
+      in: query
+      required: false
+      description: Surname at birth. Needed to make up an ID when wikitree_id is not given.
+      schema:
+        type: string
+        minLength: 1
+      example: Tester
+    suffix:
+      name: suffix
+      in: query
+      required: false
+      description: Generational suffix (Jr, Sr, III).
+      schema:
+        type: string
+        minLength: 1
+      example: Jr
+    sex:
+      name: sex
+      in: query
+      required: false
+      description: M or F.
+      schema:
+        type: string
+        pattern: '^[MFmf]$'
+      example: M
+    birth_year:
+      name: birth_year
+      in: query
+      required: false
+      description: Year of birth, if known.
+      schema:
+        type: string
+        pattern: '^[0-9]{3,4}$'
+      example: '1952'
+    is_living:
+      name: is_living
+      in: query
+      required: false
+      description: Whether they are living. New people are taken to be living unless told otherwise.
+      schema:
+        type: boolean
+      example: true
+    father:
+      name: father
+      in: query
+      required: false
+      description: Father's WikiTree ID, in the WikiTree data or a private person.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Tester-123
+    mother:
+      name: mother
+      in: query
+      required: false
+      description: Mother's WikiTree ID, in the WikiTree data or a private person.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Mother-45
+    notes:
+      name: notes
+      in: query
+      required: false
+      description: Free-text note, e.g. how the link is known.
+      schema:
+        type: string
+        minLength: 1
+    managed:
+      name: managed
+      in: query
+      required: false
+      description: |
+        `true` when the test is in your own account on that site, which is what lets a
+        comparison be run from it: on MyHeritage a segment download comes off one of your own
+        match pages, so only a managed kit can be the `mine` side. Left out on a new kit it is
+        false; left out on an update it stays as it was.
+      schema:
+        type: boolean
+      example: true
+    descendant_of:
+      name: descendant_of
+      in: query
+      required: false
+      description: |
+        Return all GEDmatch kits of known descendants of wikitree_id.
+
+        "Known" means descended from this person through recorded parent
+        links. Testers are usually living and so not in the tree database
+        data; they are private people (listPrivatePeople), linked through
+        them to the tree database, plus the parent overrides. The person's own
+        kit is not included (a person is not their own descendant).
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Example-101
+    surname:
+      name: surname
+      in: query
+      required: false
+      description: |
+        exact match, case-insensitive
+
+        Matched against the kit's person's surname at birth; married
+        surnames do not match.
+      schema:
+        type: string
+        minLength: 1
+      example: Example
+    first_name:
+      name: first_name
+      in: query
+      required: false
+      description: |
+        exact match, case-insensitive
+
+        Matches the whole first name or any one word of it: first names are
+        stored as one field with any middle names after a space, so `Ann`
+        matches `Mary Ann`.
+      schema:
+        type: string
+        minLength: 1
+      example: Avery
+    wikitree_id:
+      name: wikitree_id
+      in: query
+      required: false
+      description: |
+        The profile ID of a person on Wikitree
+
+        Returns the kit(s) belonging to exactly this person.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Example-101
+    tag:
+      name: tag
+      in: query
+      required: false
+      description: |
+        Only kits whose person has this tag (exact match, case-insensitive), for
+        example the group a tester belongs to (tagPerson).
+      schema:
+        type: string
+        minLength: 1
+      example: Maternal
+
+  schemas:
+    GedId:
+      type: string
+      description: |
+        GEDmatch kit #, alphanumeric, case-insensitive
+
+        Responses always give it in upper case, whatever case was sent.
+      pattern: '^[A-Za-z0-9]+$'
+      examples: [ABC123]
+
+    WikiTreeId:
+      type: string
+      description: |
+        The profile ID of a person on Wikitree
+
+        A name part (which may itself contain hyphens, e.g. Sample-Smith-1), a
+        hyphen, then a number. Matched case-insensitively against testers and
+        their ancestors. For anyone else, the database lookup also tries the
+        ID with each name part capitalised (example-101 -> Example-101).
+      pattern: '^.+-[0-9]+$'
+      examples: [Example-101]
+
+    KitsCsv:
+      type: string
+      description: |
+        CSV (RFC 4180, LF line endings): the header row
+        `kit_id,site,managed,ged_id,first_name,surname,suffix,wikitree_id,y_haplogroup,mt_haplogroup,tags`, then one
+        row per kit. Blank cells are unknown values; tags are joined with ';'; managed is `yes`
+        for a test in your own account on that site (what a comparison can be run from), blank
+        for everyone else's.
+
+    KitDetailCsv:
+      type: string
+      description: |
+        CSV (RFC 4180, LF line endings): the header row
+        `kit_id,site,managed,ged_id,first_name,surname,suffix,sex,wikitree_id,ancestry_id,ftdna_kit,mh_id,y_haplogroup,mt_haplogroup,tags,notes`,
+        then the kit's row. Blank cells are unknown values; tags are joined
+        with ';'.
+
+    PrivatePeopleCsv:
+      type: string
+      description: |
+        CSV (RFC 4180, LF line endings): the header row
+        `wikitree_id,placeholder,given_names,last_name_birth,suffix,sex,birth_year,is_living,father,mother,ged_ids,notes`,
+        then one row per person. Blank cells are unknown values; placeholder and is_living
+        are yes/no; ged_ids are joined with ';'.
+
+    TagsCsv:
+      type: string
+      description: |
+        CSV (RFC 4180, LF line endings): the header row `tag,people`, then one row per tag.
+
+    OverridesCsv:
+      type: string
+      description: |
+        CSV (RFC 4180, LF line endings): the header row
+        `wikitree_id,father,mother,status,wikitree_father,wikitree_mother,created,updated,note`,
+        then one row per override. Blank cells are none / not recorded.
+
+    Problem:
+      type: object
+      description: |
+        Error body, RFC 9457 problem details. `detail` is written to be read
+        by a person and says what to change in the request.
+      required: [title, status, detail]
+      properties:
+        type:
+          type: string
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+
+  responses:
+    NotFound:
+      description: The person, private person, parent, kit or test named does not exist.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Private person not found
+            status: 404
+            detail: "No private person with wikitree_id 'Tester-0009'."
+    Conflict:
+      description: |
+        The change clashes with what is stored: the ID or kit is already in use, or the person
+        is still used by children, kits or other records.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Kit already exists
+            status: 409
+            detail: "Kit ABC123 is already in the system; use updateKit."
+    TreeUnavailable:
+      description: The database could not be queried (for example its Docker container is stopped).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Tree database unavailable
+            status: 503
+            detail: "Could not query the database; is the cognate-db container running?"
+    BadRequest:
+      description: A parameter is malformed (for example a ged_id that is not alphanumeric).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Invalid parameter
+            status: 400
+            detail: "ged_id must be letters and digits only; got 'ABC-123'."

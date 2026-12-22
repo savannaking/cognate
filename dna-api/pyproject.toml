@@ -1,0 +1,25 @@
+[project]
+name = "dna-api"
+version = "0.1.0"
+description = "Local API over a family tree of WikiTree data and private people, with DNA kits and shared segments"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+# Only needed when DNA_API_DATABASE_URL is set (direct Postgres instead of docker exec).
+postgres = ["psycopg[binary]>=3.2"]
+dev = ["pytest>=8", "httpx>=0.27", "jsonschema>=4.23", "openapi-spec-validator>=0.7"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["dna_api"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,96 @@
+# The whole stack: the database, its Liquibase changesets, dna-api and tree-app. start.ps1
+# runs it; by hand:
+#
+#   docker compose up -d --build                                        production app
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build   hot reload
+#
+# Nothing private is in an image: the data lives in the database's volume. Every port is
+# published on 127.0.0.1 only.
+name: cognate
+
+services:
+  db:
+    image: postgres:17
+    container_name: cognate-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tree
+      POSTGRES_USER: tree
+      POSTGRES_PASSWORD: tree_local_only
+    ports:
+      - "127.0.0.1:${COGNATE_DB_PORT:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro    # only read when the volume is new
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "work_mem=64MB"]
+    shm_size: 256m
+    # Over TCP: while the image first creates the database it runs a socket-only server, then
+    # restarts, and that one must not count as ready.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "tree", "-d", "tree"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # Applies any changeset in db/changes not yet in the database, then exits; dna-api waits
+  # for it. It shares the database container's network, so liquibase.properties (the same
+  # file db\lb.ps1 uses) finds the database at localhost:5432.
+  migrate:
+    build: ./db
+    image: cognate-liquibase:5.0.5
+    network_mode: "service:db"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./db:/liquibase/changelog:ro
+    working_dir: /liquibase/changelog
+    command: ["--defaults-file=liquibase.properties", "--show-banner=false",
+              "--log-level=WARNING", "update"]
+    restart: "no"
+
+  api:
+    build: ./dna-api
+    image: cognate-api:local
+    container_name: cognate-api
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DNA_API_DATABASE_URL: postgresql://tree:tree_local_only@db:5432/tree
+    # Reloads when dna-api's code changes, so it is never older than its code. (uvicorn's
+    # StatReload polls, which is what's needed: Docker Desktop passes no file-change events
+    # in from Windows folders.)
+    command: ["uvicorn", "dna_api.app:app", "--host", "0.0.0.0", "--port", "8010",
+              "--reload", "--reload-dir", "/work/dna-api/dna_api"]
+    volumes:
+      - ./dna-api:/work/dna-api
+    ports:
+      - "127.0.0.1:${COGNATE_API_PORT:-8010}:8010"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/openapi.json', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 30
+      start_period: 10s
+
+  app:
+    build:
+      context: ./tree-app
+      target: prod
+    image: cognate-app:local
+    container_name: cognate-app
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      DNA_API_URL: http://api:8010
+      DATABASE_URL: postgres://tree:tree_local_only@db:5432/tree
+    ports:
+      - "127.0.0.1:${COGNATE_APP_PORT:-3110}:3110"
+
+volumes:
+  pgdata:
+    name: cognate_pgdata

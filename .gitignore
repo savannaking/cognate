@@ -1,0 +1,9 @@
+# Each project folder keeps its own .gitignore (venvs, build output, private data).
+
+# per-machine Claude Code settings
+.claude/settings.local.json
+
+# database dumps and exports: private data never goes in the repo
+*.dump
+*.sql.gz
+/backups/

@@ -1,0 +1,94 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import ApiProblem from "@/components/ApiProblem";
+import PersonLink from "@/components/PersonLink";
+import { ApiError, searchPeople, WIKITREE_ID, type Summary } from "@/lib/api";
+import { formatDate } from "@/lib/dates";
+import { peopleCount } from "@/lib/people";
+
+type SP = Promise<Record<string, string | undefined>>;
+
+const LIMIT = 200;
+
+export default async function Home({ searchParams }: { searchParams: SP }) {
+  const sp = await searchParams;
+  const surname = sp.surname?.trim() ?? "";
+
+  // A WikiTree ID goes straight to the profile.
+  if (WIKITREE_ID.test(surname)) redirect(`/person/${encodeURIComponent(surname)}`);
+
+  let results: Summary[] | null = null;
+  let error: ApiError | null = null;
+  if (surname) {
+    try {
+      results = await searchPeople({
+        surname, given: sp.given, place: sp.place, limit: LIMIT,
+        born_from: Number(sp.from) || undefined, born_to: Number(sp.to) || undefined,
+      });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      error = e;
+    }
+  }
+  const count = results || error ? null : await peopleCount();
+
+  return (
+    <>
+      <h1>Search</h1>
+      <form className="search-form" action="/">
+        <label>Surname (end with * for prefix)
+          <input name="surname" defaultValue={surname} required />
+        </label>
+        <label>Given name
+          <input name="given" defaultValue={sp.given ?? ""} />
+        </label>
+        <label>Born from
+          <input name="from" type="number" defaultValue={sp.from ?? ""} />
+        </label>
+        <label>Born to
+          <input name="to" type="number" defaultValue={sp.to ?? ""} />
+        </label>
+        <label>Place contains
+          <input name="place" defaultValue={sp.place ?? ""} />
+        </label>
+        <button type="submit">Search</button>
+      </form>
+
+      {count && (
+        <p className="muted small">
+          {count.wikitree + count.private === 0
+            ? <>The tree is empty. <Link href="/person/new">Add the first person</Link>.</>
+            : `${count.wikitree.toLocaleString()} people from WikiTree and ${count.private.toLocaleString()} private.`}
+        </p>
+      )}
+      {error && <ApiProblem error={error} />}
+
+      {results && (
+        <>
+          <p className="muted small">
+            {results.length === LIMIT ? `First ${LIMIT} matches` : `${results.length} match${results.length === 1 ? "" : "es"}`},
+            {surname.endsWith("*") ? " by surname, then birth date." : " by birth date."}
+          </p>
+          <div className="table-wrap">
+            <table className="results">
+              <thead>
+                <tr><th>Name</th><th>Born</th><th>Birthplace</th><th>Died</th><th>ID</th></tr>
+              </thead>
+              <tbody>
+                {results.map((p) => (
+                  <tr key={p.wikitree_id}>
+                    <td><PersonLink p={p} showDates={false} />{p.ged_ids && <span className="kit-badge" title={`Kits: ${p.ged_ids}`}>DNA</span>}</td>
+                    <td>{formatDate(p.birth_date)}</td>
+                    <td>{p.birth_place}</td>
+                    <td>{formatDate(p.death_date)}</td>
+                    <td className="muted small">{p.wikitree_id}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

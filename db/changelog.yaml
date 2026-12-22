@@ -1,0 +1,5 @@
+# Every file in changes/ is applied once, in filename order: 0001_..., 0002_..., ...
+databaseChangeLog:
+  - includeAll:
+      path: changes/
+      relativeToChangelogFile: true
