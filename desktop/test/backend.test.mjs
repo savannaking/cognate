@@ -32,7 +32,7 @@ test("starts, stops, and starts again on the same tree", { skip }, async () => {
 
   const first = new Backend({ paths, dataDir });
   const url = await first.start();
-  for (const page of ["", "dna", "person/new", "local", "relationships", "wikitree"]) {
+  for (const page of ["", "dna", "person/new", "relationships", "wikitree"]) {
     assert.equal((await fetch(url + page)).status, 200, page);
   }
   const pids = [postmaster(), ...first.children.map((c) => c.pid)];

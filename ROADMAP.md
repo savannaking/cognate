@@ -13,6 +13,8 @@
 - [ ] **Lock down the local API.** dna-api has no login and answers any `Host` header, so a
   malicious web page could reach it through the browser. Check the host and require a secret
   that only the app knows. The app's own pages need the same check.
+- [ ] **Undo.** Deleting or merging a private person, or changing their parents, can't be taken
+  back from the app yet. (A merge does keep the rows it changed, in `dna.person_merges`.)
 
 ## Installer
 

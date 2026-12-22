@@ -30,7 +30,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/person/new">Add person</Link>
               <Link href="/dna">DNA tests</Link>
               <Link href="/wikitree">WikiTree</Link>
-              <Link href="/local">Local changes</Link>
             </nav>
             <form action="/" className="header-search">
               <input name="surname" placeholder="Surname or WikiTree ID" aria-label="Search surname" />

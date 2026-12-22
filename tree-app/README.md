@@ -17,7 +17,6 @@ marriages, WikiTree categories and the count on the home page are read from Post
 - **DNA tests** (`/dna`): kits by tag, surname or descent; matches and shared segments; what is
   still to compare; uploading segment files; the chromosome painter.
 - **Reconstructed ancestors, chromosomes by side**: from a tester's page.
-- **Local changes** (`/local`): the parent overrides, private people and past merges.
 
 ## Working on it
 

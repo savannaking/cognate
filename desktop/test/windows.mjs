@@ -39,7 +39,7 @@ const address = () => until("cognate to open", () => {
   try { return JSON.parse(fs.readFileSync(path.join(dataDir, "running.json"), "utf8")).url; } catch { return null; }
 });
 const launch = () => spawn(path.join(dir, "cognate.exe"), { env, detached: true, stdio: "ignore" }).unref();
-const hasTester = async (url) => (await (await fetch(url + "local")).text()).includes("Sample-1");
+const hasTester = async (url) => (await fetch(url + "person/Sample-1")).ok;
 
 try {
   step("install");

@@ -246,7 +246,6 @@ legend { font-weight: 600; padding: 0 6px; }
 /* ---- profile extras */
 .family { margin-bottom: 10px; }
 ul.children { list-style: none; padding-left: 14px; margin: 4px 0 0; gap: 4px; }
-ul.columns { columns: 3 240px; padding-left: 18px; }
 
 /* ---- forms */
 .check { flex-direction: row !important; align-items: center; gap: 8px !important; color: var(--text) !important; }
