@@ -5,14 +5,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "dna-api"), str(ROOT / "desktop" / "backend")]
-from dna_api.migrations import Changeset, MigrationError, load, parse, pending  # noqa: E402
+from dna_api.migrations import Changeset, MigrationError, OldTree, load, parse, pending  # noqa: E402
 
 HEAD = "--liquibase formatted sql\n"
 SET = "--changeset cognate:1 splitStatements:false stripComments:false\n"
 
 
 def test_reads_every_change_in_the_repository():
-    assert len(load(ROOT / "db" / "changes")) >= 15
+    assert len(load(ROOT / "db" / "changes")) >= 1
 
 
 def test_line_ends_do_not_change_the_checksum():
@@ -30,6 +30,19 @@ def test_line_ends_do_not_change_the_checksum():
 def test_refuses_what_it_does_not_understand(text):
     with pytest.raises(MigrationError):
         parse(text, "a")
+
+
+def test_a_tree_from_before_the_starting_schema_is_refused():
+    now = load(ROOT / "db" / "changes")
+    with pytest.raises(OldTree, match="before 0.6.0"):
+        pending(now, {"baseline:0001-1-schemas": "x", "cognate:0016-1-refresh-on-demand": "y"})
+    assert pending(now, {}) == now
+
+
+def test_what_a_failed_check_says_can_be_written_with_it():
+    c, = parse(HEAD + SET + '--preconditions onFail:HALT onFailMessage:"Not here."\n'
+               "--precondition-sql-check expectedResult:0 SELECT 1\nSELECT 2;", "a")
+    assert (c.refusal, c.checks, c.sql) == ("Not here.", [("0", "SELECT 1")], "SELECT 2;\n")
 
 
 def test_only_new_changes_are_pending_and_a_newer_tree_is_refused():

@@ -1,4 +1,4 @@
-"""dna.merge_people (db/changes/0009_person_merges.sql, as replaced in 0011) run against a real, empty database
+"""dna.merge_people (db/changes/0001_schema.sql) run against a real, empty database
 built from the changesets. Skipped unless DNA_TEST_DATABASE_URL names one that may be
 written to freely (never the real tree database): each test runs in a transaction that is
 rolled back.

@@ -9,7 +9,7 @@ survivor can be private or in the WikiTree data.
 the two disagree. `merge` refuses until each real disagreement has been decided (take the
 duplicate's value, keep the survivor's, or, for notes, keep both), so nothing is overwritten
 without being asked. The database does the rest in one transaction (dna.merge_people,
-db/changes/0009_person_merges.sql) and keeps a copy of every row it changed in
+db/changes/0001_schema.sql) and keeps a copy of every row it changed in
 dna.person_merges.
 """
 import re

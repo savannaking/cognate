@@ -1,4 +1,4 @@
-"""Undoing changes (db/changes/0015_undo.sql) in a real database. Skipped unless
+"""Undoing changes (db/changes/0001_schema.sql) in a real database. Skipped unless
 DNA_TEST_DATABASE_URL names an empty database built from the changesets that may be written to
 freely; each test runs in a transaction that is rolled back.
 """

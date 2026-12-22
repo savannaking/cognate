@@ -12,7 +12,7 @@ import os
 import sys
 from pathlib import Path
 
-from dna_api.migrations import MigrationError, apply, load, pending
+from dna_api.migrations import MigrationError, OldTree, apply, load, pending
 
 
 def create_database(server_url: str, name: str):
@@ -55,6 +55,9 @@ if __name__ == "__main__":
             create_database(server, os.environ["DNA_API_DATABASE_URL"].rsplit("/", 1)[1])
         for change in migrate(os.environ["DNA_API_DATABASE_URL"], Path(sys.argv[1])):
             print("applied", change)
+    except OldTree as err:
+        print(err, file=sys.stderr)
+        sys.exit(3)
     except MigrationError as err:
         print(err, file=sys.stderr)
         sys.exit(1)

@@ -10,6 +10,7 @@ from pathlib import Path
 
 HEADER = "--liquibase formatted sql"
 CHANGESET = re.compile(r"^--changeset\s+(\S+:\S+)((?:\s+\w+:\S+)*)\s*$")
+PRECONDITIONS = re.compile(r'^--preconditions onFail:HALT(?: onFailMessage:"([^"]+)")?\s*$')
 SQL_CHECK = re.compile(r"^--precondition-sql-check\s+expectedResult:(\S+)\s+(.+)$")
 DIRECTIVE = re.compile(r"^--\s*(changeset|rollback|preconditions?\b|precondition-|property|include|validCheckSum|ignoreLines)", re.I)
 ATTRS = {"splitStatements:false", "stripComments:false"}
@@ -19,11 +20,25 @@ class MigrationError(Exception):
     pass
 
 
+class OldTree(MigrationError):
+    """The tree in this database is from before the starting schema of today. The message is
+    for the person whose tree it is; desktop/src/backend.js shows it as it is (exit code 3)."""
+
+    def __init__(self):
+        super().__init__(
+            "The family tree on this computer was made by a version of cognate from before 0.6.0, and "
+            "this version can't open it. Nothing in it has been changed.\n\n"
+            "To go on using that tree, install cognate 0.5.0 again.\n\n"
+            "To start with an empty tree, delete the folder named below and open cognate again. "
+            "That deletes the old tree for good.")
+
+
 @dataclass
 class Changeset:
     id: str
     lines: list[str] = field(default_factory=list)
     checks: list[tuple[str, str]] = field(default_factory=list)
+    refusal: str | None = None      # what to say when a check fails
 
     @property
     def sql(self) -> str:
@@ -45,8 +60,8 @@ def parse(text: str, name: str) -> list[Changeset]:
             if unknown := set(m[2].split()) ^ ATTRS:
                 raise MigrationError(f"{name}:{n}: a changeset needs exactly {sorted(ATTRS)}, not {sorted(unknown)}")
             out.append(Changeset(m[1]))
-        elif line.strip() == "--preconditions onFail:HALT" and out:
-            pass
+        elif (m := PRECONDITIONS.match(line)) and out:
+            out[-1].refusal = m[1]
         elif (m := SQL_CHECK.match(line)) and out:
             out[-1].checks.append((m[1], m[2]))
         elif DIRECTIVE.match(line):
@@ -72,6 +87,8 @@ def load(folder: Path) -> list[Changeset]:
 
 
 def pending(changes: list[Changeset], applied: dict[str, str]) -> list[Changeset]:
+    if applied and changes[0].id not in applied:    # every tree begins with the first one
+        raise OldTree
     if newer := applied.keys() - {c.id for c in changes}:
         raise MigrationError("This tree was last opened with a newer version of cognate. "
                              f"Install that version again to open it. (Unknown here: {sorted(newer)})")
@@ -86,5 +103,5 @@ def apply(conn, c: Changeset) -> None:
     for expected, query in c.checks:
         got = conn.execute(query).fetchone()
         if got is None or str(got[0]) != expected:
-            raise MigrationError(f"{c.id}: expected {expected} from: {query}")
+            raise MigrationError(c.refusal or f"{c.id}: expected {expected} from: {query}")
     conn.execute(c.sql)

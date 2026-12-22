@@ -7,3 +7,5 @@
 *.dump
 *.sql.gz
 /backups/
+
+__pycache__/

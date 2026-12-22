@@ -1,5 +1,5 @@
 """The WikiTree API (https://github.com/wikitree/wikitree-api): asking for profiles, and turning
-them into rows for wikitree.save_profiles (../db/changes/0012_wikitree_fetch.sql).
+them into rows for wikitree.save_profiles (../db/changes/0001_schema.sql).
 
 Without signing in, only public profiles are given. Someone signed in on WikiTree's own login page
 is also given the private profiles that list them as trusted. WikiTree's app policies

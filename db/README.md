@@ -5,10 +5,11 @@ Liquibase changesets in plain SQL. Every change to the schema is a file in `chan
 once, in filename order. Liquibase records what it has applied, and when, in the database's
 `liquibase` schema (`databasechangelog`).
 
-`changes/0001_baseline.sql` is the starting schema; the files after it change it step by step.
-Some tables have no feature using them yet (`dna.tree_checks`, `dna.ancestor_categories`,
-`wikitree.import_run`). A new table that refers to a person must be handled in
-`dna.merge_people` and `wikitree.move_person`.
+`changes/0001_schema.sql` is the starting schema; files after it change it step by step. (It is
+the first sixteen changesets folded into one, for 0.6.0. A database from before that is refused,
+and nothing in it is touched.) `dna.tree_checks` and `dna.ancestor_categories` have no feature
+using them yet. A new table that refers to a person must be handled in `dna.merge_people` and
+`wikitree.move_person`.
 
 Liquibase runs in Docker (`cognate-liquibase:5.0.5`, built from the `Dockerfile` here the first
 time `lb.ps1` runs: Liquibase 5 no longer ships the Postgres driver), so Java isn't needed.
@@ -35,12 +36,12 @@ postgres image runs it when it first creates the database.)
 
 ## Making a change
 
-Add the next file in `changes/`, like `0003_what_it_does.sql`:
+Add the next file in `changes/`, like `0002_what_it_does.sql`:
 
 ```sql
 --liquibase formatted sql
 
---changeset cognate:0003-1-what-it-does splitStatements:false stripComments:false
+--changeset cognate:0002-1-what-it-does splitStatements:false stripComments:false
 --comment: One line on what and why
 ALTER TABLE dna.kits ADD COLUMN something text;
 ```
@@ -53,8 +54,8 @@ a changeset may touch only those two schemas, and must be able to run in a trans
 - `splitStatements:false` sends the changeset to Postgres as one script, so `$$` function
   bodies are safe; `stripComments:false` keeps `--` comments inside them (Liquibase strips
   them otherwise).
-- A changeset that should only run when something holds can say so, as 0002 does:
-  `--preconditions onFail:HALT` then `--precondition-sql-check expectedResult:0 SELECT ...`.
+- A changeset that should only run when something holds can say so, as 0001 does:
+  `--preconditions onFail:HALT onFailMessage:"..."` then `--precondition-sql-check expectedResult:0 SELECT ...`.
 
 A change tried out by hand first is fine: `check-drift.ps1` shows it; write it up as a
 changeset, then `db\lb.ps1 changelog-sync` records it as applied without running it again.

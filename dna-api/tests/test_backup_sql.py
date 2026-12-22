@@ -135,9 +135,6 @@ def test_refuses_what_is_not_a_backup(db):
 def test_refuses_a_damaged_one(db):
     f = save(db)
     refused(db, changed(f, dna_kits=b"kit_id\n1\n"), "damaged")
-    data = bytearray(f.getvalue())
-    data[len(data) // 3] ^= 0xFF
-    refused(db, io.BytesIO(bytes(data)), "damaged|isn't a cognate")
     refused(db, io.BytesIO(f.getvalue()[:-2000]), "isn't a cognate")
     # passes the checks on the file, and fails once it is being loaded
     import hashlib
@@ -147,6 +144,22 @@ def test_refuses_a_damaged_one(db):
     refused(db, changed(f, edit, dna_tags=bad), "damaged")
     refused(db, changed(f, lambda m: m["tables"][0]["columns"].append("x; DROP TABLE dna.kits")), "damaged")
     refused(db, changed(f, lambda m: m["sequences"].popitem()), "damaged")
+
+
+def test_one_wrong_byte_anywhere_is_found_or_makes_no_difference(db):
+    good = save(db).getvalue()
+    with backup.opened(io.BytesIO(good), CHANGES) as (z, m):
+        parts = {n: z.read(n) for n in z.namelist()}
+    found = 0
+    for i in range(0, len(good), max(1, len(good) // 1500)):
+        data = bytearray(good)
+        data[i] ^= 0xFF
+        try:
+            with backup.opened(io.BytesIO(bytes(data)), CHANGES) as (z, _):
+                assert {n: z.read(n) for n in z.namelist()} == parts     # it was a time stamp or so
+        except BackupError:
+            found += 1
+    assert found > 500
 
 
 def test_every_change_can_be_run_again_in_a_transaction(db):

@@ -15,6 +15,7 @@ The tree a restore replaces is kept, as such a file, in dna.backup_state until t
 import hashlib
 import io
 import json
+import struct
 import tempfile
 import zipfile
 import zlib
@@ -126,19 +127,24 @@ DAMAGED = "This backup is damaged or has been changed since it was saved, so it 
 NEWER = "This backup was made with a newer version of cognate. Update cognate, then restore it."
 
 
+# What reading a file that isn't as it should be can come to.
+UNREADABLE = (KeyError, TypeError, ValueError, AttributeError, NotImplementedError, RuntimeError, EOFError, OSError,
+              struct.error, zipfile.BadZipFile, zlib.error)
+
+
 @contextmanager
 def opened(file, changes: list[Changeset]):
     """The zip and its backup.json, once the whole file has been checked."""
     try:
         z = zipfile.ZipFile(file)
-    except (zipfile.BadZipFile, ValueError, OSError):
+    except UNREADABLE:
         raise BackupError(NOT_ONE) from None
     with z:
         try:
             m = json.loads(z.read(MANIFEST))
             if m["format"] != FORMAT:
                 raise BackupError(NOT_ONE)
-        except (KeyError, TypeError, ValueError, RuntimeError, zipfile.BadZipFile, zlib.error):
+        except UNREADABLE:
             raise BackupError(NOT_ONE) from None
         try:
             if m["format_version"] > FORMAT_VERSION or set(m["changesets"]) - {c.id for c in changes}:
@@ -155,8 +161,7 @@ def opened(file, changes: list[Changeset]):
                         digest.update(data)
                 if digest.hexdigest() != t["sha256"]:
                     raise BackupError(DAMAGED)
-        except (KeyError, TypeError, ValueError, AttributeError, NotImplementedError, RuntimeError,
-                EOFError, OSError, zipfile.BadZipFile, zlib.error):
+        except UNREADABLE:
             raise BackupError(DAMAGED) from None
         yield z, m
 

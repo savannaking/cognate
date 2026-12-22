@@ -597,7 +597,7 @@ FROM (
 """
 
 
-# ---- merging a duplicate profile (db/changes/0009_person_merges.sql) --------------------------
+# ---- merging a duplicate profile (dna.merge_people) ---------------------------------------
 
 # What a merge would carry beyond the kits and tags (read elsewhere): each side's
 # reconstruction, the documented ties naming them, and any stored comparison between one's
@@ -643,7 +643,7 @@ FROM dna.person_merges m
 WHERE {wikitree_id} = '' OR {wikitree_id} IN (m.duplicate, m.survivor)
 """
 
-# ---- undo (db/changes/0015_undo.sql) --------------------------------------------------------
+# ---- undo (dna.undo_change) -----------------------------------------------------------------
 
 # Changes made in the app, newest first. One that came to nothing (someone added for a form that
 # then failed, and taken out again) has no rows.
@@ -664,7 +664,7 @@ NAME_CHANGE_SQL = ("SELECT set_config('cognate.change', {change_id}, false) AS a
                    "set_config('cognate.change_label', {label}, false) AS b")
 
 
-# ---- fetching from WikiTree (db/changes/0012_wikitree_fetch.sql; the worker is sync.py) --------
+# ---- fetching from WikiTree (wikitree.fetch_jobs; the worker is sync.py) -----------------------
 
 # A stand-in is someone who has died, entered under a real WikiTree ID, whose profile hasn't
 # been fetched yet. This queues the ones that `{which}` picks out.
