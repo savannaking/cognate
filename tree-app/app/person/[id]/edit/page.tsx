@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import ActionForm from "@/components/ActionForm";
+import { ParentChoice } from "@/components/ParentFields";
 import PersonLink from "@/components/PersonLink";
-import { getPerson, isPlaceholder, yes } from "@/lib/api";
-import { deletePrivate, renamePrivate, updatePrivate } from "../../actions";
+import { api, getPerson, isPlaceholder, yes } from "@/lib/api";
+import { currentParents } from "@/lib/people";
+import { deletePrivate, renamePrivate, updateParents, updatePrivate } from "../../actions";
 
 export const metadata: Metadata = { title: "Edit person" };
 
@@ -13,12 +14,26 @@ type Params = Promise<{ id: string }>;
 export default async function EditPerson({ params }: { params: Params }) {
   const p = await getPerson(decodeURIComponent((await params).id));
   if (!p) notFound();
+  const parents = await currentParents(p.father, p.mother);
   if (!yes(p.private)) {
+    // a parent set here can be taken off again, which brings back WikiTree's
+    const mine = (await api<Record<string, string>[]>("/tree-overrides")).find((r) => r.wikitree_id === p.wikitree_id);
+    const undo = (role: "father" | "mother") => (mine?.[role] ? "Use WikiTree's" : null);
     return (
       <>
-        <h1><PersonLink p={p} /></h1>
+        <h1>Edit <PersonLink p={p} /></h1>
         <p>This person&apos;s details come from WikiTree: change them there.
           {" "}<a href={`https://www.wikitree.com/wiki/${p.wikitree_id}`} target="_blank" rel="noreferrer">Open on WikiTree</a>.</p>
+        <ActionForm action={updateParents}>
+          <input type="hidden" name="id" value={p.wikitree_id} />
+          <fieldset>
+            <legend>Parents</legend>
+            <ParentChoice role="father" current={parents.father} removeLabel={undo("father")} />
+            <ParentChoice role="mother" current={parents.mother} removeLabel={undo("mother")} />
+            <p className="help">Change these on WikiTree first, then use Refresh on their page, or enter the
+              change here too: it is kept only until the WikiTree data here has it.</p>
+          </fieldset>
+        </ActionForm>
       </>
     );
   }
@@ -44,8 +59,12 @@ export default async function EditPerson({ params }: { params: Params }) {
           </div>
           <label className="inline">Notes<textarea name="notes" rows={4} defaultValue={p.notes} /></label>
         </fieldset>
+        <fieldset>
+          <legend>Parents</legend>
+          <ParentChoice role="father" current={parents.father} />
+          <ParentChoice role="mother" current={parents.mother} />
+        </fieldset>
       </ActionForm>
-      <p className="help">Parents are changed on <Link href={`/person/${p.wikitree_id}/parents`}>Edit parents</Link>.</p>
 
       <h2>{isPlaceholder(p.wikitree_id) ? "Give them their WikiTree ID" : "Change their ID"}</h2>
       <ActionForm action={renamePrivate} submit="Change ID">

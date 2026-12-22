@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import ActionForm from "@/components/ActionForm";
 import IdAndLiving from "@/components/IdAndLiving";
-import ParentFields from "@/components/ParentFields";
+import ParentFields, { ParentChoice } from "@/components/ParentFields";
 import PersonLink from "@/components/PersonLink";
-import PersonPicker from "@/components/PersonPicker";
 import { getPerson } from "@/lib/api";
+import { currentParents } from "@/lib/people";
 import { addParent, addPerson } from "../actions";
 
 export const metadata: Metadata = { title: "Add person" };
@@ -42,6 +42,7 @@ export default async function NewPerson({ searchParams }: { searchParams: SP }) 
   }
 
   const self = sp.self === "1";
+  const parents = await currentParents(sp.father, sp.mother);
   return (
     <>
       <h1>{self ? "Add yourself" : "Add person"}</h1>
@@ -67,12 +68,8 @@ export default async function NewPerson({ searchParams }: { searchParams: SP }) 
         </fieldset>
         <fieldset>
           <legend>Parents</legend>
-          {sp.father
-            ? <PersonPicker name="father" label="Father" defaultValue={sp.father} />
-            : <ParentFields role="father" />}
-          {sp.mother
-            ? <PersonPicker name="mother" label="Mother" defaultValue={sp.mother} />
-            : <ParentFields role="mother" />}
+          <ParentChoice role="father" current={parents.father} />
+          <ParentChoice role="mother" current={parents.mother} />
         </fieldset>
         <fieldset>
           <legend>Notes</legend>

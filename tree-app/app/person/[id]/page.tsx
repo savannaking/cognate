@@ -129,8 +129,7 @@ export default async function PersonPage({ params }: { params: Params }) {
             )}
             <span className="rule" aria-hidden="true" />
             <span className="quiet-group">
-              {priv && <Link className="button quiet" href={`/person/${w}/edit`}>Edit details</Link>}
-              <Link className="button quiet" href={`/person/${w}/parents`}>Edit parents</Link>
+              <Link className="button quiet" href={`/person/${w}/edit`}>Edit details</Link>
               <Link className="button quiet" href={`/person/new?${childRole}=${w}`}>Add child</Link>
               <Link className="button quiet" href={`/dna/new?wikitree_id=${encodeURIComponent(w)}`}>Add DNA kit</Link>
               <Link className="button quiet" href={priv ? `/merge?duplicate=${encodeURIComponent(w)}` : `/merge?survivor=${encodeURIComponent(w)}`}>

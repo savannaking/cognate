@@ -7,7 +7,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import type { FormState } from "@/components/ActionForm";
-import { api, ApiError, getPerson, yes } from "@/lib/api";
+import { api, ApiError, getPerson, yes, type Person } from "@/lib/api";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").replace(/\r\n/g, "\n").trim();
 const fail = (e: unknown): FormState => {
@@ -15,21 +15,34 @@ const fail = (e: unknown): FormState => {
   throw e;
 };
 
+type Role = "father" | "mother";
+type Parents = Record<Role, string>;
+
+/** The parents of someone from WikiTree, as they should be here. Only what differs from WikiTree
+ *  is kept, as a parent override; nothing differs, no override. */
+async function overrideParents(p: Person, want: Parents) {
+  if (want.father === p.father && want.mother === p.mother) return;
+  const row = (await api<Record<string, string>[]>("/tree-overrides")).find((r) => r.wikitree_id === p.wikitree_id);
+  const own = (role: Role) => (row ? row[`wikitree_${role}`] : p[role]);
+  const father = want.father === own("father") ? "" : want.father;
+  const mother = want.mother === own("mother") ? "" : want.mother;
+  const path = `/tree-overrides/${encodeURIComponent(p.wikitree_id)}`;
+  if (father || mother) {
+    await api(path, { method: "PUT", query: { father, mother, note: `set in tree-app ${new Date().toISOString().slice(0, 10)}` } });
+  } else if (row) {
+    await api(path, { method: "DELETE" });
+  }
+}
+
 /** Give `child` this parent, keeping their other parent as it is. */
-async function setParent(child: string, role: "father" | "mother", parent: string) {
+async function setParent(child: string, role: Role, parent: string) {
   const c = await getPerson(child);
   if (!c) throw new ApiError(404, "Person not found", `No person ${child}.`);
   if (yes(c.private)) {
     await api(`/tree-private/${encodeURIComponent(c.wikitree_id)}`, { method: "PATCH", query: { [role]: parent } });
   } else {
-    // an override row holds both parents (blank = WikiTree's), so carry the other one over
-    const other = role === "father" ? "mother" : "father";
-    await api(`/tree-overrides/${encodeURIComponent(c.wikitree_id)}`, {
-      method: "PUT",
-      query: { [role]: parent, [other]: c[other] || undefined, note: `set in tree-app ${new Date().toISOString().slice(0, 10)}` },
-    });
+    await overrideParents(c, { father: c.father, mother: c.mother, [role]: parent });
   }
-  return c.wikitree_id;
 }
 
 /** A WikiTree ID as typed, or taken from the address of the person's page. */
@@ -40,6 +53,9 @@ const cleanId = (s: string) => {
 
 const REAL_ID = /^[^\s*]+-[1-9]\d*$/;   // a made-up ID's number starts with 0
 
+const notAnId = (role: Role, id: string) =>
+  new ApiError(400, "Not a WikiTree ID", `The ${role}'s WikiTree ID should look like Sample-412, not "${id}".`);
+
 async function addPrivate(query: Record<string, string>) {
   const [row] = await api<{ wikitree_id: string }[]>("/tree-private", { method: "POST", query });
   return row.wikitree_id;
@@ -47,13 +63,24 @@ async function addPrivate(query: Record<string, string>) {
 
 /** The parent chosen in a ParentFields group, as an ID in the tree ("" when none was). Anyone who
  *  has to be added for it is also put in `added`, so a failure later on can take them out again. */
-async function readParent(f: FormData, role: "father" | "mother", added: string[]): Promise<string> {
+async function readParent(f: FormData, role: Role, added: string[]): Promise<string> {
   const status = text(f, `${role}_status`);
   const sex = role === "father" ? "M" : "F";
   const id = cleanId(text(f, `${role}_id`));
   if (status === "living" && !id) {
+    // Someone living can have a WikiTree profile. The ID is all that is used of it: what is
+    // entered here stays, and dna-api fetches only people who have died.
+    const wikitreeId = cleanId(text(f, `${role}_wikitree_id`));
+    if (wikitreeId) {
+      if (!REAL_ID.test(wikitreeId)) throw notAnId(role, wikitreeId);
+      const known = await getPerson(wikitreeId);
+      if (known) {
+        throw new ApiError(409, `The ${role} is already in this tree`,
+          `${known.wikitree_id} is here already. Choose "Already in this tree?" and enter that ID.`);
+      }
+    }
     const made = await addPrivate({
-      given_names: text(f, `${role}_given_names`), last_name_birth: text(f, `${role}_last_name_birth`),
+      wikitree_id: wikitreeId, given_names: text(f, `${role}_given_names`), last_name_birth: text(f, `${role}_last_name_birth`),
       birth_year: text(f, `${role}_birth_year`), sex, is_living: "true",
     });
     added.push(made);
@@ -70,12 +97,10 @@ async function readParent(f: FormData, role: "father" | "mother", added: string[
 /** The parent with this ID, given a stand-in if they aren't here yet: a private row under their
  *  real WikiTree ID, with the surname that ID starts with. It holds their place while
  *  dna-api fetches the profile from WikiTree, which it does as soon as the row is there. */
-async function parentById(id: string, role: "father" | "mother", added: string[]): Promise<string> {
+async function parentById(id: string, role: Role, added: string[]): Promise<string> {
   const known = await getPerson(id);
   if (known) return known.wikitree_id;
-  if (!REAL_ID.test(id)) {
-    throw new ApiError(400, "Not a WikiTree ID", `The ${role}'s WikiTree ID should look like Sample-412, not "${id}".`);
-  }
+  if (!REAL_ID.test(id)) throw notAnId(role, id);
   const made = await addPrivate({
     wikitree_id: id, last_name_birth: id.replace(/-\d+$/, "").replaceAll("_", " "),
     sex: role === "father" ? "M" : "F", is_living: "false",
@@ -131,44 +156,30 @@ export async function addParent(_: FormState, f: FormData): Promise<FormState> {
   redirect(`/person/${encodeURIComponent(child)}`, RedirectType.replace);
 }
 
-export async function setParents(_: FormState, f: FormData): Promise<FormState> {
+/** The parents of someone from WikiTree, whose details can't be changed here. */
+export async function updateParents(_: FormState, f: FormData): Promise<FormState> {
   const id = text(f, "id");
-  let father = cleanId(text(f, "father")), mother = cleanId(text(f, "mother"));
   const added: string[] = [];
   try {
     const p = await getPerson(id);
     if (!p) return { error: { title: "Person not found", message: `No person ${id}.` } };
-    if (yes(p.private)) {
-      if (father) father = await parentById(father, "father", added);
-      if (mother) mother = await parentById(mother, "mother", added);
-      const clear = [!father && p.father && "father", !mother && p.mother && "mother"].filter(Boolean).join(",");
-      await api(`/tree-private/${encodeURIComponent(p.wikitree_id)}`, {
-        method: "PATCH", query: { father, mother, clear },
-      });
-    } else if (father !== p.father || mother !== p.mother) {
-      if (!father && !mother) {
-        await api(`/tree-overrides/${encodeURIComponent(p.wikitree_id)}`, { method: "DELETE" }).catch((e) => {
-          if (!(e instanceof ApiError && e.status === 404)) throw e;
-        });
-      } else {
-        await api(`/tree-overrides/${encodeURIComponent(p.wikitree_id)}`, {
-          method: "PUT",
-          query: { father, mother, note: `set in tree-app ${new Date().toISOString().slice(0, 10)}` },
-        });
-      }
-    }
+    const father = await readParent(f, "father", added);
+    const mother = await readParent(f, "mother", added);
+    await overrideParents(p, { father, mother });
   } catch (e) {
     await undo(added);
     return fail(e);
   }
   revalidatePath("/", "layout");
-  redirect(`/person/${encodeURIComponent(id)}`);
+  redirect(`/person/${encodeURIComponent(id)}`, RedirectType.replace);
 }
 
 const DETAILS = ["given_names", "last_name_birth", "suffix", "sex", "birth_year", "notes"] as const;
 
+/** A private person's details and parents, from the Edit details screen. */
 export async function updatePrivate(_: FormState, f: FormData): Promise<FormState> {
   const id = text(f, "id");
+  const added: string[] = [];
   try {
     const p = await getPerson(id);
     if (!p) return { error: { title: "Person not found", message: `No person ${id}.` } };
@@ -183,12 +194,18 @@ export async function updatePrivate(_: FormState, f: FormData): Promise<FormStat
       if (v) query[k] = v;
       else if (old[k]) clear.push(k);
     }
+    for (const role of ["father", "mother"] as const) {
+      const parent = await readParent(f, role, added);
+      if (parent) query[role] = parent;
+      else if (p[role]) clear.push(role);
+    }
     await api(`/tree-private/${encodeURIComponent(p.wikitree_id)}`, { method: "PATCH", query: { ...query, clear: clear.join(",") } });
   } catch (e) {
+    await undo(added);
     return fail(e);
   }
   revalidatePath("/", "layout");
-  redirect(`/person/${encodeURIComponent(id)}`);
+  redirect(`/person/${encodeURIComponent(id)}`, RedirectType.replace);
 }
 
 export async function renamePrivate(_: FormState, f: FormData): Promise<FormState> {

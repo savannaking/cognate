@@ -1,6 +1,8 @@
 // The few things read straight from the WikiTree tables, because only they have them (marriages
 // and WikiTree's categories). Everything else about people comes from dna-api.
 
+import { getPeople } from "./api";
+import { lifespan } from "./dates";
 import { sql } from "./db";
 
 import { withSuffix } from "./name";
@@ -71,4 +73,15 @@ export async function peopleCount() {
   if (r.est > 100_000) return { wikitree: Math.round(r.est), private: r.private };
   const [n] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM person`;
   return { wikitree: n.n, private: r.private };
+}
+
+/** Someone's parents by ID, named for a form (ParentChoice). */
+export async function currentParents(father?: string, mother?: string) {
+  const known = await getPeople([father, mother].filter((x): x is string => !!x));
+  const named = (id?: string) => {
+    if (!id) return null;
+    const p = known.get(id);
+    return { id, name: p ? `${displayName(p)} ${lifespan(p.birth_date, p.death_date)}`.trim() : id };
+  };
+  return { father: named(father), mother: named(mother) };
 }

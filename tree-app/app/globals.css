@@ -243,8 +243,10 @@ ul.columns { columns: 3 240px; padding-left: 18px; }
 /* ---- forms */
 .check { flex-direction: row !important; align-items: center; gap: 8px !important; color: var(--text) !important; }
 label.inline { display: flex; flex-direction: column; gap: 4px; font-size: 0.8125rem; color: var(--muted); margin-top: 10px; }
-.parent-fields + .parent-fields { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--divider); }
-.parent-fields h3 { margin: 0 0 8px; }
+.parent-choice > p { margin: 0; }
+.parent-buttons { display: inline-flex; gap: 8px; margin-left: 12px; vertical-align: middle; }
+fieldset > :is(.parent-fields, .parent-choice) + :is(.parent-fields, .parent-choice, .help) { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--divider); }
+:is(.parent-fields, .parent-choice) h3 { margin: 0 0 8px; }
 .parent-fields .picker { max-width: 420px; }
 .parent-fields .help { margin: 8px 0 0; }
 .parent-status { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 12px; }
