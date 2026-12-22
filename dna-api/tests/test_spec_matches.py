@@ -50,4 +50,4 @@ def test_same_parameters():
 
 
 def test_openapi_json_serves_the_contract():
-    assert TestClient(APP).get("/openapi.json").json() == SPEC
+    assert TestClient(APP, base_url="http://localhost").get("/openapi.json").json() == SPEC

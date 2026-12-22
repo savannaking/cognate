@@ -7,7 +7,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 
-const { Backend } = createRequire(import.meta.url)("../src/backend.js");
+const { Backend, WINDOW_COOKIE } = createRequire(import.meta.url)("../src/backend.js");
 const root = path.resolve(import.meta.dirname, "../..");
 const e = process.env;
 e.DNA_API_WIKITREE_URL = "";     // nothing here may call the real WikiTree
@@ -32,8 +32,10 @@ test("starts, stops, and starts again on the same tree", { skip }, async () => {
 
   const first = new Backend({ paths, dataDir });
   const url = await first.start();
+  const cookie = `${WINDOW_COOKIE}=${first.windowSecret}`;
   for (const page of ["", "dna", "person/new", "relationships", "wikitree"]) {
-    assert.equal((await fetch(url + page)).status, 200, page);
+    assert.equal((await fetch(url + page, { headers: { cookie } })).status, 200, page);
+    assert.equal((await fetch(url + page)).status, 403, page);
   }
   const pids = [postmaster(), ...first.children.map((c) => c.pid)];
   await first.stop();

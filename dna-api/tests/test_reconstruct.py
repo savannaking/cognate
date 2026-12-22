@@ -24,7 +24,7 @@ def tree():
 
 @pytest.fixture
 def client(tree):
-    return TestClient(create_app(settings(), tree))
+    return TestClient(create_app(settings(), tree), base_url="http://localhost")
 
 
 def kit_for(tree, wikitree_id, ged_id):

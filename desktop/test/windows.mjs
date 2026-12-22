@@ -39,7 +39,11 @@ const address = () => until("cognate to open", () => {
   try { return JSON.parse(fs.readFileSync(path.join(dataDir, "running.json"), "utf8")).url; } catch { return null; }
 });
 const launch = () => spawn(path.join(dir, "cognate.exe"), { env, detached: true, stdio: "ignore" }).unref();
-const hasTester = async (url) => (await fetch(url + "person/Sample-1")).ok;
+const hasTester = async (url) => {
+  const { cookie } = JSON.parse(fs.readFileSync(path.join(dataDir, "running.json"), "utf8"));
+  assert.equal((await fetch(url + "person/Sample-1")).status, 403, "only the app's window gets its pages");
+  return (await fetch(url + "person/Sample-1", { headers: { cookie } })).ok;
+};
 
 try {
   step("install");

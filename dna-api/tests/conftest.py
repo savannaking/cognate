@@ -497,4 +497,4 @@ def tree():
 
 @pytest.fixture
 def client(tree):
-    return TestClient(create_app(settings(), tree))
+    return TestClient(create_app(settings(), tree), base_url="http://localhost")

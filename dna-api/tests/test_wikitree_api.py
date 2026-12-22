@@ -134,7 +134,7 @@ def test_signing_in_through_the_api():
     tree = FakeTree()
     app = create_app(settings(), tree)
     app.state.sync.wikitree = api(IN, STILL)
-    c = TestClient(app)
+    c = TestClient(app, base_url="http://localhost")
     assert c.get("/wikitree").json()["signed_in"] is None
     assert c.post("/wikitree/family").status_code == 409
     assert c.post("/wikitree/session", json={"cookies": {}}).status_code == 400
@@ -154,7 +154,7 @@ def test_signing_in_through_the_api():
 @pytest.fixture
 def jobs():
     tree = FakeTree()
-    c = TestClient(create_app(settings(), tree))     # not entered, so the worker doesn't run
+    c = TestClient(create_app(settings(), tree), base_url="http://localhost")     # not entered, so the worker doesn't run
     return c, lambda: [(j["kind"], j["wikitree_id"], j["reason"]) for j in getattr(tree, "jobs", [])]
 
 
@@ -187,7 +187,7 @@ def test_the_buttons(jobs):
 
 def test_turned_off():
     tree = FakeTree()
-    c = TestClient(create_app(settings(wikitree_url=""), tree))
+    c = TestClient(create_app(settings(wikitree_url=""), tree), base_url="http://localhost")
     assert c.post("/tree-private", params={"wikitree_id": "Sample-412", "is_living": "false"}).status_code == 201
     assert c.post("/wikitree/refresh").status_code == 409
     assert not hasattr(tree, "jobs") and c.get("/wikitree").json()["on"] is False
