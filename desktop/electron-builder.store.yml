@@ -1,0 +1,17 @@
+# The same app as a Microsoft Store package. The Store signs it, so it needs no certificate here.
+extends: electron-builder.yml
+win:
+  target: appx
+appx:
+  # Placeholders. Partner Center gives the real three once the name is reserved
+  # (Product management > Product identity), and the Store refuses a package without them.
+  identityName: cognate.placeholder
+  publisher: CN=cognate-test
+  publisherDisplayName: cognate placeholder
+  applicationId: cognate
+  displayName: cognate
+  backgroundColor: transparent       # the pictures in build/appx are drawn from build/icon.svg
+  languages: [en-US]
+  minVersion: 10.0.19041.0
+  maxVersionTested: 10.0.26100.0
+  artifactName: cognate-store-${version}.${ext}
