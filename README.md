@@ -48,4 +48,12 @@ deletes your tree.
   new tree starts with only the people you add.
 - **Backups.** Nothing backs up the database for you.
 
+[ROADMAP.md](ROADMAP.md) lists what comes next.
+
 Your tree and your DNA data are only in the database, never in this repository.
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). You can use, change and share cognate, and build on it in other
+open source projects. If you distribute a version of it, or let people use one over a network,
+you have to offer them its source code under the same license.
