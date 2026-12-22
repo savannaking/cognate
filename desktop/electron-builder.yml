@@ -13,6 +13,8 @@ extraResources:
   - from: ../LICENSE
     to: LICENSE.txt
 win:
+  # Drawn in build/icon.svg; tree-app/app/icon.svg is the same picture, for browser tabs.
+  icon: build/icon.ico
   # Not signed yet: Windows shows "Windows protected your PC" on a downloaded copy.
   target: nsis
 nsis:
