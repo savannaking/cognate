@@ -41,7 +41,12 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
           <h1>Start with yourself</h1>
           <p>Add yourself first, then your parents, and work back from there. Living people stay
             private, on this computer.</p>
-          <Link className="button" href="/person/new?self=1">Add yourself</Link>
+          <p className="welcome-choices">
+            <Link className="button" href="/person/new?self=1">Add yourself</Link>
+            <a className="button secondary" href="/wikitree/sign-in">Sign in with WikiTree</a>
+          </p>
+          <p className="help">On WikiTree already? Sign in, and your ancestors come from there, with the
+            living relatives whose profiles you can see.</p>
         </section>
       )}
       {empty ? <h2>Search</h2> : <h1>Search</h1>}

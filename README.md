@@ -51,6 +51,13 @@ Everyone copied is refreshed once a day, and lines that have grown on WikiTree a
 button to do it now. Biographies stay on WikiTree. Only the IDs being asked for, and the app's
 name, are sent to WikiTree: nothing about your private people or your DNA.
 
+If you have a WikiTree account you can also **sign in** (on WikiTree's own page: cognate never sees
+the password). It then gets you, the living relatives whose profiles have you on their Trusted List,
+and everyone above them. Living people are kept as private people, on this computer only, and what
+you entered about them yourself is never changed. People you had already entered are recognised
+rather than added again. The login lasts until cognate is closed; the daily refresh of people who
+have died doesn't need it.
+
 ## What isn't here yet
 
 - **Backups.** Nothing backs up the database for you.

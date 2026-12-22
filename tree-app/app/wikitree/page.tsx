@@ -4,11 +4,12 @@ import FetchNote from "@/components/FetchNote";
 import PersonLink from "@/components/PersonLink";
 import { api, getPeople, type WikiTreeStatus } from "@/lib/api";
 import { formatMoment } from "@/lib/dates";
-import { refreshAll } from "./actions";
+import { fetchFamily, refreshAll, signOut } from "./actions";
 
 export const metadata: Metadata = { title: "WikiTree" };
 
-export default async function WikiTree() {
+export default async function WikiTree({ searchParams }: { searchParams: Promise<{ problem?: string }> }) {
+  const { problem } = await searchParams;
   const s = await api<WikiTreeStatus>("/wikitree");
   const people = await getPeople(s.fetches.map((f) => f.wikitree_id ?? ""));
   const busy = s.refresh?.state === "queued" || s.refresh?.state === "running";
@@ -42,6 +43,35 @@ export default async function WikiTree() {
           ? <ActionForm action={refreshAll} submit={s.refresh?.state === "running" ? null : "Refresh everyone now"} busyLabel="Asking…"><></></ActionForm>
           : <p className="help">Fetching from WikiTree is turned off (DNA_API_WIKITREE_URL is empty).</p>}
       </section>
+
+      {s.on && (
+        <section className="panel wikitree-family">
+          <h2>Your family</h2>
+          {problem && <div className="problem" role="alert"><strong>Not signed in</strong><div>{problem}</div></div>}
+          {s.signed_in ? (
+            <>
+              <p>Signed in as {s.signed_in}, until cognate is closed.</p>
+              <div className="wikitree-family-actions">
+                <ActionForm action={fetchFamily} submit="Update my family" busyLabel="Asking…"><></></ActionForm>
+                <ActionForm action={signOut} submit="Sign out" busyLabel="Signing out…"><></></ActionForm>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>
+                Sign in to get yourself, your parents and everyone above them, living relatives
+                included. You sign in on WikiTree&apos;s own page; cognate never sees your password.
+              </p>
+              <p><a className="button" href="/wikitree/sign-in">Sign in with WikiTree</a></p>
+            </>
+          )}
+          <p className="help">
+            WikiTree only shows living relatives whose profiles have you on their Trusted List. Where
+            a line stops at someone else, add them here yourself. Living people stay private, on this
+            computer, and what you entered about them is never changed.
+          </p>
+        </section>
+      )}
 
       {s.fetches.length > 0 && (
         <>

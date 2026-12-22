@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, dialog, shell, session } = require("electron")
 const fs = require("node:fs");
 const path = require("node:path");
 const { Backend, payloadPaths } = require("./backend.js");
+const { isSignIn, openSignIn } = require("./sign-in.js");
 
 // %LOCALAPPDATA%\cognate-data: not the roaming profile (a database must not be synced between
 // computers), and not the install folder (which every update replaces).
@@ -45,11 +46,15 @@ function keepInside(contents) {
     outside(url);
     return { action: "deny" };
   });
-  contents.on("will-navigate", (event, url) => {
+  contents.on("did-create-window", (child) => keepInside(child.webContents));
+  const stay = (event, url) => {
     if (origin && new URL(url).origin === origin) return;
     event.preventDefault();
-    outside(url);
-  });
+    if (win && contents === win.webContents && isSignIn(url)) openSignIn(win, origin, url);
+    else outside(url);
+  };
+  contents.on("will-navigate", stay);
+  contents.on("will-redirect", stay);
 }
 
 function openWindow() {
@@ -57,6 +62,7 @@ function openWindow() {
     width: 1280, height: 860, title: "cognate",
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
+  keepInside(win.webContents);
   win.on("close", () => { leaving = true; });
   win.on("closed", () => { win = null; });
   win.loadURL(splash("Starting")).catch(() => {});
@@ -78,7 +84,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-  app.on("web-contents-created", (_, contents) => keepInside(contents));
+  
   app.on("window-all-closed", () => app.quit());
   let starting = null;
   app.on("before-quit", (event) => {

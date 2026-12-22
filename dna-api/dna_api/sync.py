@@ -6,7 +6,10 @@
   since taken further back are followed. What counts is a day since the
   last time, not an hour of the clock, so a computer that was off, or an app that was closed,
   catches up when it is next open.
-- Either can be asked for from the app at any time.
+- Someone signs in to WikiTree: they, the living relatives whose profiles they can read there, and
+  everyone above them are fetched. The living are kept as private people. The login is only in
+  memory, so after a restart the daily refresh does without it, and leaves the living as they are.
+- Any of these can be asked for from the app at any time.
 
 What to do is a queue in the database (wikitree.fetch_jobs), worked through by one thread, so a
 fetch cut off by closing the app goes on next time. Ancestors are fetched by asking for the parents
@@ -129,12 +132,28 @@ class Sync:
 
     def _ancestors(self, job: dict, progress: dict) -> None:
         key = job["wikitree_id"]
+        if job["reason"] == "signed_in":
+            self._family(job, progress)
+            return
         who = self.wikitree.person(key)
         if who.get("is_living"):
             raise NotOnWikiTree(f"WikiTree has {who['wikitree_id']} as living, so nothing was fetched.")
         self._save(progress, [who], asked={key: who["id"]})
         progress["done"] = max(progress["done"], 1)
         self._climb(job, progress, who["id"])
+        progress["total"] = progress["done"]
+
+    def _family(self, job: dict, progress: dict) -> None:
+        """The person signed in, and everyone above them, living or not."""
+        me = self.wikitree.member
+        if not me or not self.wikitree.still_in():
+            raise NotOnWikiTree("Sign in to WikiTree again to go on.")
+        ids = sorted({me["id"], *self.tree.living_ids()})
+        for i in range(0, len(ids), BATCH):
+            rows, moved = self.wikitree.people(ids[i:i + BATCH])
+            self._save(progress, rows, moved)
+            progress["done"] = max(progress["done"], i + len(rows))
+        self._climb(job, progress)
         progress["total"] = progress["done"]
 
     def _climb(self, job: dict, progress: dict, person: int | None = None) -> None:
@@ -152,6 +171,8 @@ class Sync:
 
     def _everyone(self, job: dict, progress: dict) -> None:
         ids = self.tree.wikitree_ids(job["requested_at"])       # not again if it was cut off
+        if self.wikitree.member and self.wikitree.still_in():
+            ids += self.tree.living_ids()
         progress["done"] = 0
         progress["total"] = len(ids)
         for i in range(0, len(ids), BATCH):

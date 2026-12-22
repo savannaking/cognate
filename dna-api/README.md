@@ -44,6 +44,14 @@ to the WikiTree API.
   the last one, however long the app was closed in between. Parents newly given on
   WikiTree are then followed as far as they go. Someone WikiTree no longer shows is kept as they were. Profiles
   merged or renamed on WikiTree are followed, with everything attached to them.
+- **Someone signs in** (`signInToWikiTree`, then `fetchMyFamily`): they and everyone above them. The
+  living go into `wikitree.tree_private` by `wikitree.save_people`, with what WikiTree said in
+  `wt_said`: a detail that differs from it was entered here and is left alone. A parent entered
+  under a made-up ID takes on the WikiTree one if they are the same parent of the same person and
+  have the same surname at birth. A living parent of someone who has died is linked by a parent
+  override. The login is a cookie, kept in memory only; in the desktop app it comes from the
+  sign-in window (`desktop/src/sign-in.js`), elsewhere from exchanging the authcode, which hasn't
+  been tried on the real WikiTree.
 - **People added go first**: a long fetch lets a newer one in between two requests.
 - **Not hammering**: one request at a time, at least 2 seconds apart, so at most 30 a minute
   where WikiTree allows 200. When it can't be reached a job tries again after 1, 5, 15, 60 and 180

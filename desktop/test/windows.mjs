@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { _electron } from "playwright-core";
+import { fakeWikiTree, signInAndFetch } from "./fake-wikitree.mjs";
 
 if (!process.env.CI) throw new Error("This installs and removes cognate; it only runs in CI.");
 const [setup, newer] = process.argv.slice(2).map((f) => path.resolve(f));
@@ -15,7 +16,8 @@ fs.mkdirSync(shots, { recursive: true });
 // People's folders have spaces and accents in them.
 const dataDir = path.join(os.tmpdir(), "Zoë Test", "cognate-data");
 // Nothing here may call the real WikiTree.
-const env = { ...process.env, COGNATE_DATA_DIR: dataDir, DNA_API_WIKITREE_URL: "" };
+const wikitree = await fakeWikiTree();
+const env = { ...process.env, COGNATE_DATA_DIR: dataDir, DNA_API_WIKITREE_URL: wikitree.url };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const step = (s) => console.log(`\n== ${s}`);
 
@@ -37,7 +39,7 @@ const address = () => until("cognate to open", () => {
   try { return JSON.parse(fs.readFileSync(path.join(dataDir, "running.json"), "utf8")).url; } catch { return null; }
 });
 const launch = () => spawn(path.join(dir, "cognate.exe"), { env, detached: true, stdio: "ignore" }).unref();
-const hasTester = async (url) => (await (await fetch(url + "local")).text()).includes("Tester-0001");
+const hasTester = async (url) => (await (await fetch(url + "local")).text()).includes("Sample-1");
 
 try {
   step("install");
@@ -67,6 +69,10 @@ try {
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("heading", { name: "Search" }).waitFor();
   assert.ok(await page.getByRole("button", { name: "Back" }).isDisabled(), "nothing before the first page");
+  step("sign in to WikiTree");
+  await signInAndFetch(app, page, { already: "Tester-0001",
+    shot: (name) => page.screenshot({ path: path.join(shots, `3-${name}.png`) }) });
+  assert.equal((await page.request.get(new URL("/person/Tester-0001", page.url()).href)).status(), 404);
   await app.close();
   await allGone();
 

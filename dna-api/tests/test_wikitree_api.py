@@ -1,5 +1,6 @@
 """Asking the WikiTree API and reading its answers (wikitree_api.py), and which changes ask for
 a fetch. Nothing here goes near the network: the answers are made up."""
+import email.message
 import io
 import json
 import urllib.error
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from conftest import FakeTree, settings
 from dna_api.app import create_app
-from dna_api.wikitree_api import NotOnWikiTree, WikiTreeApi, WikiTreeUnavailable, profile_row
+from dna_api.wikitree_api import NotSignedIn, NotOnWikiTree, WikiTreeApi, WikiTreeUnavailable, profile_row
 
 FULL = {"Id": 101, "Name": "De Sample-1", "Prefix": "", "FirstName": "Ann", "MiddleName": "May",
         "RealName": "Annie", "Nicknames": None, "LastNameAtBirth": "De Sample", "LastNameCurrent": "Example",
@@ -28,11 +29,16 @@ def api(*answers):
     left, asked = list(answers), []
 
     def opener(req, timeout):
-        asked.append(dict(urllib.parse.parse_qsl(urllib.parse.urlparse(req.full_url).query)))
+        asked.append(dict(urllib.parse.parse_qsl(req.data.decode())) | {"cookie": req.get_header("Cookie")})
         a = left.pop(0)
         if isinstance(a, Exception):
             raise a
-        return io.BytesIO(a if isinstance(a, bytes) else json.dumps(a).encode())
+        a, headers = a if isinstance(a, tuple) else (a, [])
+        res = io.BytesIO(a if isinstance(a, bytes) else json.dumps(a).encode())
+        res.headers = email.message.Message()
+        for line in headers:
+            res.headers["Set-Cookie"] = line
+        return res
     w = WikiTreeApi("https://wikitree.invalid/api.php", pause=0, opener=opener)
     w.asked = asked
     return w
@@ -95,6 +101,51 @@ def test_people_and_merged_profiles():
     rows, moved = w.people([1, 2, 3, 4])
     assert [r["id"] for r in rows] == [1, 9] and moved == {2: 9}
     assert w.asked[0]["keys"] == "1,2,3,4"
+
+
+# ---- signing in --------------------------------------------------------------------------------
+
+IN = {"clientLogin": {"result": "Success", "userid": 7, "username": "De Sample-7"}}
+STILL = {"clientLogin": {"checkLogin": 7, "result": "ok"}}
+OUT = {"clientLogin": {"checkLogin": 7, "result": "error"}}
+NOBODY = [{"status": "", "resultByKey": {}, "people": []}]
+
+
+def test_signing_in():
+    w = api((IN, ["session=abc; path=/; secure; HttpOnly", "old=deleted; Max-Age=0"]), STILL, NOBODY, OUT, NOBODY)
+    assert w.sign_in("code", {"old": "1", "token": "t"}) == {"id": 7, "wikitree_id": "De_Sample-7"}
+    w.people([1])
+    assert (w.asked[0]["action"], w.asked[0]["authcode"]) == ("clientLogin", "code")
+    assert [q["cookie"] for q in w.asked] == ["old=1; token=t", "token=t; session=abc", "token=t; session=abc"]
+    assert not w.still_in() and w.member is None        # it ran out
+    w.people([1])
+    assert w.asked[-1]["cookie"] is None
+
+
+@pytest.mark.parametrize("answers", [[{"clientLogin": {"result": "Illegal"}}], [IN, OUT]])
+def test_a_login_that_does_not_hold(answers):
+    w = api(*answers)
+    with pytest.raises(NotSignedIn):
+        w.sign_in("code", {})
+    assert w.member is None
+
+
+def test_signing_in_through_the_api():
+    tree = FakeTree()
+    app = create_app(settings(), tree)
+    app.state.sync.wikitree = api(IN, STILL)
+    c = TestClient(app)
+    assert c.get("/wikitree").json()["signed_in"] is None
+    assert c.post("/wikitree/family").status_code == 409
+    assert c.post("/wikitree/session", json={"cookies": {}}).status_code == 400
+    assert c.post("/wikitree/session", json={"authcode": "code"}).json() == {"signed_in": "De_Sample-7"}
+    s = c.get("/wikitree").json()
+    assert s["signed_in"] == "De_Sample-7" and s["sign_in_url"].endswith("&returnURL=")
+    c.post("/tree-private", params={"last_name_birth": "Sample", "is_living": "true"})
+    assert c.post("/wikitree/family", params={"already": "Sample-0001"}).json()["reason"] == "signed_in"
+    assert [j["wikitree_id"] for j in tree.jobs] == ["De_Sample-7"]
+    assert "De_Sample-7" in c.get("/tree-private").text
+    assert c.delete("/wikitree/session").json() == {"signed_in": None}
 
 
 # ---- which changes ask for a fetch -------------------------------------------------------------

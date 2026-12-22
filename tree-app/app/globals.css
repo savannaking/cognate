@@ -114,6 +114,13 @@ table.results th.num, table.results td.num { text-align: right; white-space: now
 
 .welcome { margin-bottom: 32px; padding: 32px; }
 .welcome p { margin: 0 0 20px; color: var(--text-2); max-width: 60ch; }
+.welcome p:last-child { margin-bottom: 0; }
+.welcome-choices { display: flex; flex-wrap: wrap; gap: 12px; }
+
+/* ---- the WikiTree page */
+.wikitree-family { margin-top: 28px; }
+.wikitree-family h2 { margin-top: 0; }
+.wikitree-family-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 
 /* ---- profile: main column plus a sidebar that wraps under on narrow screens */
 .person-page { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }

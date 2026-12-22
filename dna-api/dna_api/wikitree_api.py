@@ -1,7 +1,8 @@
 """The WikiTree API (https://github.com/wikitree/wikitree-api): asking for profiles, and turning
 them into rows for wikitree.save_profiles (../db/changes/0012_wikitree_fetch.sql).
 
-Only public data is asked for, without signing in. WikiTree's app policies
+Without signing in, only public profiles are given. Someone signed in on WikiTree's own login page
+is also given the private profiles that list them as trusted. WikiTree's app policies
 (https://www.wikitree.com/wiki/Help:App_Policies) want an appId on every request, and allow each
 user 200 requests a minute and 4,000 an hour. This stays far below that: one request at a time,
 never closer together than `pause` seconds, and up to BATCH people in each.
@@ -9,6 +10,7 @@ never closer together than `pause` seconds, and up to BATCH people in each.
 import json
 import re
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -35,6 +37,10 @@ TEXT = {"Prefix": "prefix", "RealName": "preferred_name", "Nicknames": "nickname
 
 class WikiTreeUnavailable(Exception):
     """WikiTree could not be reached, or is refusing for now: worth trying again later."""
+
+
+class NotSignedIn(Exception):
+    """WikiTree didn't take the login."""
 
 
 class NotOnWikiTree(Exception):
@@ -133,27 +139,85 @@ class WikiTreeApi:
     def __init__(self, url: str, pause: float = 2.0, opener=None):
         self.url, self.pause, self.open = url, pause, opener or _opener()
         self._last = 0.0
+        self._one = threading.Lock()
+        # Who is signed in, as {"id", "wikitree_id"}, and their session's cookies. Only ever kept
+        # in memory: they stand for a password.
+        self.member: dict | None = None
+        self._cookies: dict[str, str] = {}
+
+    # ---- signing in (https://github.com/wikitree/wikitree-api/blob/main/authentication.md) ----
+
+    @property
+    def sign_in_url(self) -> str:
+        """WikiTree's own login page; the address to come back to goes at the end."""
+        return f"{self.url}?{urllib.parse.urlencode({'action': 'clientLogin', 'appId': APP_ID})}&returnURL="
+
+    def sign_in(self, authcode: str, cookies: dict[str, str]) -> dict:
+        """Take up the login that WikiTree's page sent back `authcode` for. `cookies`: those the
+        page left, when they are known (the desktop app's sign-in window)."""
+        kept: dict[str, str] = dict(cookies)
+        got = self._send({"action": "clientLogin", "authcode": authcode}, kept)
+        who = got.get("clientLogin") if isinstance(got, dict) else None
+        if not isinstance(who, dict) or str(who.get("result")).lower() != "success" or not _int(who.get("userid")):
+            raise NotSignedIn("WikiTree didn't accept the sign-in. Try again.")
+        member = {"id": _int(who["userid"]), "wikitree_id": slug(who.get("username") or "")}
+        if not self._is_in(member, kept):
+            raise NotSignedIn("WikiTree signed you in, but the login didn't reach cognate.")
+        self.member, self._cookies = member, kept
+        return member
+
+    def sign_out(self) -> None:
+        self.member, self._cookies = None, {}
+
+    def still_in(self) -> bool:
+        """Whether the login still holds. WikiTree doesn't say how long one lasts."""
+        if self.member and not self._is_in(self.member, self._cookies):
+            self.sign_out()
+        return self.member is not None
+
+    def _is_in(self, member: dict, cookies: dict[str, str]) -> bool:
+        got = self._send({"action": "clientLogin", "checkLogin": member["id"]}, cookies)
+        who = got.get("clientLogin") if isinstance(got, dict) else None
+        return isinstance(who, dict) and who.get("result") == "ok"
+
+    # ---- asking ------------------------------------------------------------------------------
+
+    def _send(self, params: dict, cookies: dict[str, str]):
+        """One request, no sooner than `pause` after the last. Cookies set by the answer are put
+        in `cookies`."""
+        body = urllib.parse.urlencode(params | {"appId": APP_ID}).encode()
+        headers = {"User-Agent": APP_ID, "Accept": "application/json"}
+        if cookies:
+            headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
+        req = urllib.request.Request(self.url, data=body, headers=headers)
+        with self._one:
+            wait = self._last + self.pause - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                with self.open(req, timeout=60) as res:
+                    data = json.loads(res.read())
+                    for line in res.headers.get_all("Set-Cookie") or []:
+                        name, _, value = line.partition(";")[0].partition("=")
+                        if value == "deleted":
+                            cookies.pop(name.strip(), None)
+                        else:
+                            cookies[name.strip()] = value.strip()
+                    return data
+            except urllib.error.HTTPError as e:
+                raise WikiTreeUnavailable(
+                    f"WikiTree answered with an error ({e.code})." if e.code >= 500
+                    else "WikiTree asked for fewer requests for now." if e.code == 429
+                    else f"WikiTree refused the request ({e.code}).") from e
+            except ValueError as e:                 # its error page, which comes with status 200
+                raise WikiTreeUnavailable("WikiTree answered with an error page.") from e
+            except OSError as e:                    # no connection, a timeout, a certificate problem
+                raise WikiTreeUnavailable(f"Could not reach WikiTree ({getattr(e, 'reason', e)}).") from e
+            finally:
+                self._last = time.monotonic()
 
     def _get(self, **params) -> dict:
-        wait = self._last + self.pause - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        query = urllib.parse.urlencode(params | {"fields": ",".join(FIELDS), "appId": APP_ID})
-        req = urllib.request.Request(f"{self.url}?{query}", headers={"User-Agent": APP_ID, "Accept": "application/json"})
-        try:
-            with self.open(req, timeout=60) as res:
-                data = json.loads(res.read())
-        except urllib.error.HTTPError as e:
-            if e.code >= 500:
-                raise WikiTreeUnavailable(f"WikiTree answered with an error ({e.code}).") from e
-            raise WikiTreeUnavailable("WikiTree asked for fewer requests for now." if e.code == 429
-                                      else f"WikiTree refused the request ({e.code}).") from e
-        except ValueError as e:                 # its error page, which comes with status 200
-            raise WikiTreeUnavailable("WikiTree answered with an error page.") from e
-        except OSError as e:                    # no connection, a timeout, a certificate problem
-            raise WikiTreeUnavailable(f"Could not reach WikiTree ({getattr(e, 'reason', e)}).") from e
-        finally:
-            self._last = time.monotonic()
+        data = self._send(params | {"fields": ",".join(FIELDS)}, self._cookies if self.member else {})
         first = data[0] if isinstance(data, list) and data else data
         if not isinstance(first, dict):
             raise WikiTreeUnavailable("WikiTree sent an empty answer.")

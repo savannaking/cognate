@@ -1942,11 +1942,14 @@ paths:
             - fetches: people whose ancestors are waiting or being fetched, and people entered by
               WikiTree ID whose profile could not be fetched (message says why).
             - on: false when fetching is turned off.
+            - signed_in: the WikiTree ID of whoever is signed in to WikiTree, or null.
+            - sign_in_url: WikiTree's login page, to be followed by the URL-encoded address it
+              should come back to (with an authcode for signInToWikiTree); null when off.
           content:
             application/json:
               schema:
                 type: object
-                required: [people, refreshed_at, next_refresh, refresh, fetches, 'on']
+                required: [people, refreshed_at, next_refresh, refresh, fetches, 'on', signed_in, sign_in_url]
                 properties:
                   people: {type: integer}
                   refreshed_at: {type: [string, 'null'], format: date-time}
@@ -1960,6 +1963,96 @@ paths:
                     items:
                       $ref: '#/components/schemas/FetchJob'
                   'on': {type: boolean}
+                  signed_in: {type: [string, 'null']}
+                  sign_in_url: {type: [string, 'null']}
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /wikitree/session:
+    post:
+      tags: [wikitree]
+      operationId: signInToWikiTree
+      summary: Take up a login made on WikiTree's own page.
+      description: |
+        Signed in, private profiles that list the member as trusted can be read too. The password
+        is only ever typed on WikiTree's page. The login is kept in memory and is gone when
+        dna-api stops.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [authcode]
+              properties:
+                authcode: {type: string, description: What WikiTree added to the address it came back to.}
+                cookies:
+                  type: object
+                  additionalProperties: {type: string}
+                  description: The cookies its login page left, if they can be read.
+      responses:
+        '200':
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WikiTreeSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          description: WikiTree didn't take the login, or can't be reached.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags: [wikitree]
+      operationId: signOutOfWikiTree
+      summary: Forget the WikiTree login. Everyone fetched with it stays.
+      responses:
+        '200':
+          description: Signed out.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WikiTreeSession'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /wikitree/family:
+    post:
+      tags: [wikitree]
+      operationId: fetchMyFamily
+      summary: Fetch the member who is signed in and everyone above them, living or not.
+      description: |
+        Living people are kept as private people: name, sex, birth year and parents. What was
+        entered here about them is never overwritten. Someone entered under a made-up ID, as the
+        same parent of the same person and with the same surname at birth, takes on the WikiTree
+        ID instead of being added again. A living relative whose profile doesn't list the member
+        as trusted can't be read, and their line stops there. Returns at once; wikiTreeStatus
+        says how it is going.
+      parameters:
+        - name: already
+          in: query
+          required: false
+          description: |
+            The private person who is the member, if they were entered under a made-up ID. They
+            are given their WikiTree ID.
+          schema:
+            $ref: '#/components/schemas/WikiTreeId'
+      responses:
+        '202':
+          description: The fetch, queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FetchJob'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '503':
           $ref: '#/components/responses/TreeUnavailable'
 
@@ -2720,6 +2813,12 @@ components:
       pattern: '^.+-[0-9]+$'
       examples: [Example-101]
 
+    WikiTreeSession:
+      type: object
+      required: [signed_in]
+      properties:
+        signed_in: {type: [string, 'null'], description: The member's WikiTree ID.}
+
     FetchJob:
       type: object
       description: |
@@ -2731,7 +2830,7 @@ components:
         job_id: {type: integer}
         kind: {type: string, enum: [ancestors, refresh]}
         wikitree_id: {type: [string, 'null'], description: Whose ancestors; null for a refresh.}
-        reason: {type: string, enum: [added, daily, button]}
+        reason: {type: string, enum: [added, daily, button, signed_in]}
         state: {type: string, enum: [queued, running, done, failed]}
         requested_at: {type: string, format: date-time}
         started_at: {type: [string, 'null'], format: date-time}

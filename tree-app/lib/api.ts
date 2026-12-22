@@ -155,6 +155,8 @@ export interface WikiTreeStatus {
   next_refresh: string | null;
   refresh: FetchJob | null;
   fetches: FetchJob[];
+  signed_in: string | null;
+  sign_in_url: string | null;
 }
 export interface PersonWikiTree {
   on: boolean;

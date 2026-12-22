@@ -46,6 +46,7 @@ class WikiTree:
 
     def __init__(self):
         self.down, self.calls = False, []
+        self.member, self.trusted = None, set()       # signed in; whose private profiles they can read
         self.merged = {}                       # old id -> new id
         self.p = {i: {"id": i, "wikitree_id": f"Sample-{i}", "given_names": f"P{i}", "gender": s,
                       "father_id": f, "mother_id": m, "is_living": False, "spouses": [], "categories": []}
@@ -69,7 +70,11 @@ class WikiTree:
         if self.down:
             raise WikiTreeUnavailable("Could not reach WikiTree (offline).")
         moved = {i: self.merged[i] for i in ids if i in self.merged}
-        return [self.p[i] for i in dict.fromkeys(moved.get(i, i) for i in ids) if i in self.p], moved
+        return [self.p[i] for i in dict.fromkeys(moved.get(i, i) for i in ids) if i in self.p
+                and (not self.p[i]["is_living"] or self.member and i in self.trusted)], moved
+
+    def still_in(self):
+        return self.member is not None
 
 
 @pytest.fixture
@@ -309,3 +314,89 @@ def test_asking_twice_is_one_job(db, wt):
     s = Sync(db, wt)
     assert s.ask("Sample-10", "added")["job_id"] == s.ask("sample-10")["job_id"]
     assert s.ask(None)["job_id"] == s.ask(None)["job_id"]
+
+
+# ---- signed in ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def family(db, wt):
+    """Signed in as Sample-1: a living father (2) who can be read, whose father is Sample-10 and
+    whose mother (3) is living; and a living mother (4) whose profile doesn't list Sample-1."""
+    db.conn.execute("DELETE FROM dna.kits; DELETE FROM dna.person_tags; DELETE FROM tree_private")
+    for i, sex, f, m, year in [(1, "F", 2, 4, 1980), (2, "M", 10, 3, 1950), (3, "F", 11, None, 1925), (4, "F", None, None, 1952)]:
+        wt.p[i] = {"id": i, "wikitree_id": f"Sample-{i}", "given_names": f"P{i}", "last_name_birth": "Sample",
+                   "gender": sex, "birth_date": f"{year}0000", "father_id": f, "mother_id": m, "is_living": True}
+    for i in range(10, 15):
+        wt.p[i]["last_name_birth"] = "Sample"
+    wt.member, wt.trusted = {"id": 1, "wikitree_id": "Sample-1"}, {1, 2, 3}
+    s = Sync(db, wt)
+
+    def fetch():
+        s.ask("Sample-1", "signed_in")
+        while s.work():
+            pass
+    return fetch
+
+
+def test_the_living_are_kept_as_private_people(db, wt, family):
+    family()
+    me, dad = db.person("Sample-1"), db.person("Sample-2")
+    assert (me["private"], me["is_living"], me["given_names"], me["father"], me["mother"]) == (True, True, "P1", "Sample-2", None)
+    assert (dad["private"], dad["father"], dad["mother"]) == (True, "Sample-10", "Sample-3")
+    assert db.person("Sample-3")["father"] == "Sample-11"
+    assert db.wikitree_ids() == [10, 11, 12, 13, 14] and db.person("Sample-4") is None
+    assert {a.wikitree_id for a in db.ancestry(["Sample-1"])} >= {"Sample-3", "Sample-14"}
+    assert db.one("SELECT state FROM fetch_jobs") == ("done",)
+
+
+def test_people_entered_before_are_recognised(db, wt, family):
+    wt.p[10]["last_name_birth"] = "SAMPLE"
+    for i, more in [("Sample-0004", {}), ("Sample-0003", {"is_living": "false", "father": "Sample-0004", "notes": "a note"}),
+                    ("Sample-0002", {"father": "Sample-0003", "given_names": "Daddy"}), ("Maiden-0001", {}),
+                    ("Sample-1", {"father": "Sample-0002", "mother": "Maiden-0001", "given_names": "Me"})]:
+        db.insert_private({"wikitree_id": i, "last_name_birth": i.rpartition("-")[0], "is_living": "true"} | more)
+    db.conn.execute("INSERT INTO dna.kits (kit_id, site, private_id) SELECT 1, 'Ancestry', id FROM tree_private WHERE wikitree_id = 'Sample-0003'")
+    wt.trusted.add(4)                           # her surname at birth is another one than was entered
+    family()
+    me = db.person("Sample-1")
+    assert (me["given_names"], me["father"], me["mother"]) == ("Me", "Sample-2", "Maiden-0001")
+    assert (db.person("Sample-2")["given_names"], db.person("Sample-2")["father"]) == ("Daddy", "Sample-10")
+    assert not db.person("Sample-10")["private"]            # he had died, and the kit came along
+    assert [k["wikitree_id"] for k in db.kits()] == ["Sample-10"]
+    assert not db.person("Sample-11")["private"]            # his father, two steps up
+    assert db.one("SELECT string_agg(wikitree_id, ' ' ORDER BY wikitree_id) FROM tree_private WHERE placeholder") == ("Maiden-0001",)
+
+
+def test_updating_the_living(db, wt, family):
+    family()
+    db.update_private("Sample-2", {"given_names": "Daddy"}, [])
+    wt.p[2] |= {"given_names": "Paul", "birth_date": "19510102"}
+    wt.p[1]["given_names"] = "Pam"
+    wt.p[3]["is_living"] = False                # she has died since
+    family()
+    assert db.person("Sample-1")["given_names"] == "Pam"
+    assert db.one("SELECT given_names, birth_year FROM tree_private WHERE wt_id = 2") == ("Daddy", 1951)
+    gran = db.person("Sample-3")
+    assert (gran["private"], gran["is_living"], db.person("Sample-2")["mother"]) == (False, False, "Sample-3")
+
+
+def test_a_living_parent_of_someone_who_has_died(db, wt, family):
+    wt.p[2]["is_living"] = False
+    family()
+    dad = db.person("Sample-2")
+    assert (dad["private"], dad["father"], dad["mother"]) == (False, "Sample-10", "Sample-3")
+    assert db.person("Sample-3")["private"]
+    assert "Sample-3" in {a.wikitree_id for a in db.ancestry(["Sample-1"])}
+
+
+def test_signed_out_the_living_stay_as_they_are(db, wt, family):
+    family()
+    wt.member = None
+    s = Sync(db, wt)
+    refresh(s)
+    assert db.person("Sample-2")["given_names"] == "P2"
+    s.ask("Sample-1", "signed_in")
+    s.work()
+    [j] = db.fetch_status()["fetches"]
+    assert j["state"] == "failed" and "Sign in" in j["message"]

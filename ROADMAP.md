@@ -3,7 +3,7 @@
 ## Before cognate is shared
 
 - [x] **WikiTree fetching.** People who have died, and their ancestors, come from the WikiTree
-  API and are refreshed daily. It reads public profiles only, without signing in.
+  API and are refreshed daily. Someone signed in also gets the living relatives they can read there.
 - [ ] **Ask WikiTree about keeping copies.** Their app policies
   (https://www.wikitree.com/wiki/Help:App_Policies) say external websites must not keep API data
   after the user's session. cognate is a program on someone's own computer, not a website, but it

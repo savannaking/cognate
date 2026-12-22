@@ -9,6 +9,7 @@ from typing import Annotated
 
 import csv
 import io
+import json
 import re
 
 import anyio
@@ -32,7 +33,7 @@ from .overrides import ParentOverrides, overrides_csv
 from .private import PARAMS, Invalid, PrivateTree, is_placeholder, people_csv
 from .sync import Sync
 from .tree import Tree, TreeUnavailable, make_tree
-from .wikitree_api import WikiTreeApi
+from .wikitree_api import NotSignedIn, WikiTreeApi, WikiTreeUnavailable
 
 SPEC_PATH = Path(__file__).resolve().parent.parent / "openapi.yaml"
 GED_ID = r"^[A-Za-z0-9]+$"
@@ -283,7 +284,45 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
 
     @app.get("/wikitree", operation_id="wikiTreeStatus")
     def wikitree_status():
-        return dict(tree.fetch_status(), on=sync.on)
+        w = sync.wikitree
+        return dict(tree.fetch_status(), on=sync.on,
+                    signed_in=w.member["wikitree_id"] if w and w.member else None,
+                    sign_in_url=w.sign_in_url if w else None)
+
+    @app.post("/wikitree/session", operation_id="signInToWikiTree")
+    async def sign_in_to_wikitree(request: Request):
+        fetching()
+        try:                                  # in the body: an address ends up in logs
+            sent = json.loads(await request.body())
+            code, cookies = sent["authcode"], sent.get("cookies") or {}
+            if not (isinstance(code, str) and code and isinstance(cookies, dict)):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise Problem(400, "Invalid request", "Send JSON with the authcode that WikiTree's login page "
+                                                  "gave, and any cookies it left.") from None
+        try:
+            who = await anyio.to_thread.run_sync(
+                sync.wikitree.sign_in, code, {str(k): str(v) for k, v in cookies.items()})
+        except (NotSignedIn, WikiTreeUnavailable) as e:
+            raise Problem(502, "Not signed in", str(e)) from e
+        return {"signed_in": who["wikitree_id"]}
+
+    @app.delete("/wikitree/session", operation_id="signOutOfWikiTree")
+    def sign_out_of_wikitree():
+        fetching()
+        sync.wikitree.sign_out()
+        return {"signed_in": None}
+
+    @app.post("/wikitree/family", operation_id="fetchMyFamily", status_code=202)
+    def fetch_my_family(already: Parent = None):
+        fetching()
+        me = sync.wikitree.member
+        if not me:
+            raise Problem(409, "Not signed in", "Sign in to WikiTree first.")
+        if already and already.strip().casefold() != me["wikitree_id"].casefold():
+            private.rename(already, me["wikitree_id"])
+            cache.invalidate()
+        return sync.ask(me["wikitree_id"], "signed_in")
 
     @app.post("/wikitree/refresh", operation_id="refreshWikiTree", status_code=202)
     def refresh_wikitree():

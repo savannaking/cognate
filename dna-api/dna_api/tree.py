@@ -714,7 +714,7 @@ SET state = {state}, total = nullif({total}, '')::int, done = {done}::int, added
 WHERE job_id = {job_id}::int RETURNING job_id
 """
 
-SAVE_PROFILES_SQL = "SELECT wikitree.save_profiles({profiles}::jsonb, {moved}::jsonb, {asked}::jsonb)::text"
+SAVE_PROFILES_SQL = "SELECT wikitree.save_people({profiles}::jsonb, {moved}::jsonb, {asked}::jsonb)::text"
 
 # Profiles merged on WikiTree that people here still name as a parent, though they never were here.
 RELINK_PARENTS_SQL = """
@@ -730,18 +730,27 @@ WHERE {before} = '' OR fetched_at IS NULL OR fetched_at < nullif({before}, '')::
 """
 
 # Parents WikiTree has who aren't here yet: of anyone here, or of one person and everyone above them.
-MISSING_PARENTS_SQL = """
-SELECT DISTINCT q.id FROM wikitree.person x CROSS JOIN LATERAL (VALUES (x.father_id), (x.mother_id)) q(id)
-WHERE q.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM wikitree.person y WHERE y.id = q.id) ORDER BY q.id
+_HERE = ("EXISTS (SELECT 1 FROM wikitree.person y WHERE y.id = {0}) "
+         "OR EXISTS (SELECT 1 FROM wikitree.tree_private y WHERE y.wt_id = {0})")
+MISSING_PARENTS_SQL = f"""
+SELECT DISTINCT q.id FROM (
+  SELECT father_id AS id FROM wikitree.person UNION SELECT mother_id FROM wikitree.person
+  UNION SELECT wt_father FROM wikitree.tree_private UNION SELECT wt_mother FROM wikitree.tree_private) q
+WHERE q.id IS NOT NULL AND NOT ({_HERE.format("q.id")}) ORDER BY q.id
 """
-MISSING_ANCESTORS_SQL = """
+MISSING_ANCESTORS_SQL = f"""
 WITH RECURSIVE up(id) AS (
-  SELECT {person}::int
+  SELECT {{person}}::int
   UNION
-  SELECT q.id FROM up JOIN wikitree.person x ON x.id = up.id
-  CROSS JOIN LATERAL (VALUES (x.father_id), (x.mother_id)) q(id) WHERE q.id IS NOT NULL)
-SELECT id FROM up WHERE NOT EXISTS (SELECT 1 FROM wikitree.person y WHERE y.id = up.id) ORDER BY id
+  SELECT q.id FROM up LEFT JOIN wikitree.person x ON x.id = up.id
+  LEFT JOIN wikitree.tree_private t ON t.wt_id = up.id
+  CROSS JOIN LATERAL (VALUES (coalesce(x.father_id, t.wt_father)), (coalesce(x.mother_id, t.wt_mother))) q(id)
+  WHERE q.id IS NOT NULL)
+SELECT id FROM up WHERE NOT ({_HERE.format("up.id")}) ORDER BY id
 """
+
+# Private people who are on WikiTree, as someone signed in there could read them.
+LIVING_IDS_SQL = "SELECT wt_id FROM wikitree.tree_private WHERE wt_id IS NOT NULL ORDER BY wt_id"
 
 # How the fetching stands: counts, the refresh of everyone (the open one, else the latest),
 # when the next is due, and people being fetched or whose last fetch failed.
@@ -757,6 +766,7 @@ SELECT jsonb_build_object(
       SELECT DISTINCT ON (lower(x.wikitree_id)) x.* FROM wikitree.fetch_jobs x
       WHERE x.kind = 'ancestors' ORDER BY lower(x.wikitree_id), x.job_id DESC) j
     WHERE j.state IN ('queued', 'running')
+       OR (j.state = 'failed' AND j.reason = 'signed_in')
        OR (j.state = 'failed' AND EXISTS (SELECT 1 FROM wikitree.tree_private t
              WHERE lower(t.wikitree_id) = lower(j.wikitree_id) AND NOT t.is_living)))
 )::text
@@ -941,11 +951,14 @@ class Tree(Protocol):
         was saved in this try (then its count of failed tries starts over)."""
 
     def save_profiles(self, profiles: list[dict], moved: dict, asked: dict) -> dict:
-        """Save profiles from WikiTree (wikitree.save_profiles): {added, changed, new_parents}."""
+        """Save profiles from WikiTree (wikitree.save_people): {added, changed, new_parents}."""
 
     def wikitree_ids(self, before: str = "") -> list[int]:
         """The numeric WikiTree ID of everyone in wikitree.person, or only of those last fetched
         before a moment."""
+
+    def living_ids(self) -> list[int]:
+        """The numeric WikiTree ID of every private person who came from there."""
 
     def missing_parents(self, person: int | None = None) -> list[int]:
         """Numeric IDs of parents that WikiTree has and wikitree.person doesn't: of this person
@@ -1214,6 +1227,9 @@ class _Base:
 
     def wikitree_ids(self, before=""):
         return [int(r[0]) for r in self._rows(WIKITREE_IDS_SQL, {"before": before})]
+
+    def living_ids(self):
+        return [int(r[0]) for r in self._rows(LIVING_IDS_SQL, {})]
 
     def missing_parents(self, person=None):
         rows = (self._rows(MISSING_PARENTS_SQL, {}) if person is None
