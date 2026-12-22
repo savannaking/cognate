@@ -33,7 +33,8 @@ the database (`wikitree.fetch_jobs`); [`dna_api/wikitree_api.py`](dna_api/wikitr
 to the WikiTree API.
 
 - **Someone who has died is added** (addPrivatePerson, or an update or rename that makes a private
-  row one) under a real WikiTree ID: `getAncestors`, depth 4. The private row is only a stand-in.
+  row one) under a real WikiTree ID: `getAncestors`, depth 4 (or, when that
+  action fails on WikiTree's side, `getPeople` with four generations of ancestors). The private row is only a stand-in.
   When the profile arrives it is deleted, and its kits, tags and children move to the profile.
   A parent entered on it that WikiTree lacks becomes a parent override. The row is kept as it was
   in `wikitree.replaced_standins`, which is the only place its notes are then.

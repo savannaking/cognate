@@ -74,6 +74,19 @@ def test_ancestors():
     assert "Bio" not in q["fields"].split(",")
 
 
+def test_getancestors_failing_getpeople_is_asked():
+    w = api(b"<html>Internal Error</html>", [{"status": "",
+            "resultByKey": {"Old-9": {"Id": 9, "status": "Redirected to 101/Sample-1"}},
+            "people": {"102": {"Id": 102, "Name": "Sample-2"}, "101": {"Id": 101, "Name": "Sample-1", "Father": 102}}}])
+    who, rows = w.ancestors("Old-9", 4)
+    assert who["wikitree_id"] == "Sample-1" and len(rows) == 2
+    assert [(q["action"], q.get("ancestors")) for q in w.asked] == [("getAncestors", None), ("getPeople", "4")]
+    w = api(b"<html>Internal Error</html>", [{"status": "", "people": [],
+            "resultByKey": {"Nobody-1": {"Id": None, "status": "Invalid profile"}}}])
+    with pytest.raises(NotOnWikiTree):
+        w.ancestors("Nobody-1", 4)
+
+
 def test_nobody_there():
     with pytest.raises(NotOnWikiTree):
         api([{"user_name": "Nobody-1", "status": "Illegal WikiTree ID"}]).ancestors("Nobody-1", 4)
@@ -84,15 +97,17 @@ def test_nobody_there():
     TimeoutError(), b"<html>Back soon</html>", [], [{"status": "Limit exceeded."}]])
 def test_worth_trying_again(answer):
     with pytest.raises(WikiTreeUnavailable):
-        api(answer).ancestors("Sample-1", 4)
+        api(answer, answer).ancestors("Sample-1", 4)
 
 
 def test_people_and_merged_profiles():
-    w = api([{"status": "", "resultByKey": {"1": {"Id": 1}, "2": {"Id": 9}, "3": {"status": "not found"}},
-              "people": {"1": {"Id": 1, "Name": "Sample-1"}, "9": {"Id": 9, "Name": "Sample-9"}}}])
-    rows, moved = w.people([1, 2, 3])
+    w = api([{"status": "", "resultByKey": {"1": {"Id": 1}, "2": {"Id": 2, "status": "Redirected to 9/Sample-9"},
+                                             "3": {"Id": None, "status": "Invalid profile"}, "4": {"Id": 4}},
+              "people": {"1": {"Id": 1, "Name": "Sample-1"}, "9": {"Id": 9, "Name": "Sample-9", "redirectedFrom": 2},
+                         "-1": {"Id": -1, "Father": 0, "Spouses": []}}}])     # 4 is private
+    rows, moved = w.people([1, 2, 3, 4])
     assert [r["id"] for r in rows] == [1, 9] and moved == {2: 9}
-    assert w.asked[0]["keys"] == "1,2,3"
+    assert w.asked[0]["keys"] == "1,2,3,4"
 
 
 # ---- which changes ask for a fetch -------------------------------------------------------------

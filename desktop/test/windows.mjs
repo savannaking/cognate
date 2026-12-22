@@ -14,7 +14,8 @@ const shots = path.resolve("test-output");
 fs.mkdirSync(shots, { recursive: true });
 // People's folders have spaces and accents in them.
 const dataDir = path.join(os.tmpdir(), "Zoë Test", "cognate-data");
-const env = { ...process.env, COGNATE_DATA_DIR: dataDir };
+// Nothing here may call the real WikiTree.
+const env = { ...process.env, COGNATE_DATA_DIR: dataDir, DNA_API_WIKITREE_URL: "" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const step = (s) => console.log(`\n== ${s}`);
 
@@ -62,6 +63,7 @@ try {
   await page.getByRole("button", { name: "Add me" }).click();
   await page.waitForURL(/person\/Tester-0001/, { timeout: 30_000 });
   await page.screenshot({ path: path.join(shots, "2-added-person.png"), fullPage: true });
+  assert.equal((await page.request.get(new URL("/wikitree", page.url()).href)).status(), 200);
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("heading", { name: "Search" }).waitFor();
   assert.ok(await page.getByRole("button", { name: "Back" }).isDisabled(), "nothing before the first page");

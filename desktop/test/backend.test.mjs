@@ -10,6 +10,7 @@ import test from "node:test";
 const { Backend } = createRequire(import.meta.url)("../src/backend.js");
 const root = path.resolve(import.meta.dirname, "../..");
 const e = process.env;
+e.DNA_API_WIKITREE_URL = "";     // nothing here may call the real WikiTree
 const paths = {
   pgBin: e.COGNATE_TEST_PG_BIN, python: e.COGNATE_TEST_PYTHON, app: e.COGNATE_TEST_APP,
   pythonPath: path.join(root, "dna-api"), migrate: path.join(root, "desktop/backend/migrate.py"),
@@ -31,7 +32,7 @@ test("starts, stops, and starts again on the same tree", { skip }, async () => {
 
   const first = new Backend({ paths, dataDir });
   const url = await first.start();
-  for (const page of ["", "dna", "person/new", "local", "relationships"]) {
+  for (const page of ["", "dna", "person/new", "local", "relationships", "wikitree"]) {
     assert.equal((await fetch(url + page)).status, 200, page);
   }
   const pids = [postmaster(), ...first.children.map((c) => c.pid)];

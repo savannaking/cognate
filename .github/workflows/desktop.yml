@@ -33,7 +33,7 @@ jobs:
       - name: Build the installer
         run: npm run dist
       - name: Build a newer version, to test updating
-        run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=0.1.999 -c.directories.output=dist-newer
+        run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=0.2.999 -c.directories.output=dist-newer
       - name: Install, use, update and remove it
         run: node test/windows.mjs dist/cognate-setup-*.exe dist-newer/cognate-setup-*.exe
       - uses: actions/upload-artifact@v4
