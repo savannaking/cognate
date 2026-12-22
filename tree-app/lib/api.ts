@@ -37,7 +37,8 @@ export async function api<T>(
     });
   } catch {
     throw new ApiError(503, "dna-api is not running",
-      `Could not reach dna-api at ${BASE}. Start everything with start.ps1 in the tree-app folder.`);
+      `Could not reach dna-api at ${BASE}. ${process.env.COGNATE_DESKTOP
+        ? "Close cognate and open it again." : "Start everything with start.ps1 in the cognate folder."}`);
   }
   const text = await res.text();
   let data: unknown = text;

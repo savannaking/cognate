@@ -1,0 +1,54 @@
+name: Windows app
+# Builds the Windows installer and tries it out. A tag like desktop-v0.1.0 also puts it on the
+# Releases page, as a pre-release.
+on:
+  push:
+    branches: [desktop]
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            desktop/package-lock.json
+            tree-app/package-lock.json
+      - run: npm ci
+      - run: npm run assemble
+      - name: Build the installer
+        run: npm run dist
+      - name: Build a newer version, to test updating
+        run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=0.1.999 -c.directories.output=dist-newer
+      - name: Install, use, update and remove it
+        run: node test/windows.mjs dist/cognate-setup-*.exe dist-newer/cognate-setup-*.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-output
+          path: desktop/test-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cognate-setup
+          path: desktop/dist/cognate-setup-*.exe
+      - name: Put it on the Releases page
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/cognate-setup-*.exe --prerelease --title "$GITHUB_REF_NAME"
+          --notes "Early Windows build for testing. It isn't signed, so Windows asks before running it. There are no backups yet."

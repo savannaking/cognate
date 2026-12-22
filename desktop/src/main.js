@@ -1,0 +1,101 @@
+// The desktop app: one window on the tree-app that src/backend.js starts and stops.
+const { app, BrowserWindow, Menu, dialog, shell, session } = require("electron");
+const fs = require("node:fs");
+const path = require("node:path");
+const { Backend, payloadPaths } = require("./backend.js");
+
+// %LOCALAPPDATA%\cognate-data: not the roaming profile (a database must not be synced between
+// computers), and not the install folder (which every update replaces).
+const base = process.env.LOCALAPPDATA ?? app.getPath("appData");
+const dataDir = process.env.COGNATE_DATA_DIR || path.join(base, "cognate-data");
+fs.mkdirSync(dataDir, { recursive: true });
+app.setPath("userData", path.join(dataDir, "window"));
+
+const escape = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const splash = (text) => "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><title>cognate</title>
+<style>:root{color-scheme:light dark}body{font:17px "Segoe UI",system-ui,sans-serif;display:grid;place-content:center;
+height:90vh;text-align:center;background:light-dark(#F1F4F1,#131815);color:light-dark(#17201C,#E6ECE7)}
+h1{font:600 40px Georgia,serif;color:light-dark(#2F5D50,#8FC1B0);margin:0}</style><h1>cognate</h1><p>${escape(text)}…</p>`);
+
+let win = null;
+let origin = null;
+let closing = false;
+
+const backend = new Backend({
+  paths: payloadPaths(path.join(process.resourcesPath, "payload")),
+  dataDir,
+  nodeEnv: { ELECTRON_RUN_AS_NODE: "1" },
+  onStep: (text) => { if (win && !origin) win.loadURL(splash(text)).catch(() => {}); },
+  onExit: (name, log) => fail(new Error(`Part of cognate (${name}) stopped. Its log is ${log}`)),
+});
+
+function fail(e) {
+  if (closing) return;
+  dialog.showErrorBox("cognate had to stop",
+    `${e.message}\n\nYour family tree is still in ${dataDir}. Opening cognate again may be all it needs.`);
+  app.quit();
+}
+
+/** Only the app's own pages open in the window; any other link goes to the person's browser. */
+function keepInside(contents) {
+  const outside = (url) => { if (/^https?:/.test(url)) shell.openExternal(url); };
+  contents.setWindowOpenHandler(({ url }) => {
+    if (origin && new URL(url).origin === origin) return { action: "allow" };
+    outside(url);
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (origin && new URL(url).origin === origin) return;
+    event.preventDefault();
+    outside(url);
+  });
+}
+
+function openWindow() {
+  win = new BrowserWindow({
+    width: 1280, height: 860, title: "cognate",
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+  });
+  win.on("closed", () => { win = null; });
+  win.loadURL(splash("Starting")).catch(() => {});
+}
+
+const menu = Menu.buildFromTemplate([
+  { label: "File", submenu: [
+    { label: "Open data folder", click: () => shell.openPath(dataDir) },
+    { type: "separator" }, { role: "quit" }] },
+  { role: "editMenu" },
+  { label: "View", submenu: [
+    { label: "Back", accelerator: "Alt+Left", click: () => win?.webContents.navigationHistory.goBack() },
+    { label: "Forward", accelerator: "Alt+Right", click: () => win?.webContents.navigationHistory.goForward() },
+    { role: "reload" }, { type: "separator" },
+    { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+]);
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on("web-contents-created", (_, contents) => keepInside(contents));
+  app.on("window-all-closed", () => app.quit());
+  let starting = null;
+  app.on("before-quit", (event) => {
+    event.preventDefault();
+    if (closing) return;
+    closing = true;
+    // Let a start that is under way finish or fail first, so nothing it starts is left behind.
+    Promise.resolve(starting).catch(() => {}).then(() => backend.stop())
+      .catch((e) => console.error(e)).finally(() => app.exit(0));
+  });
+  app.whenReady().then(async () => {
+    Menu.setApplicationMenu(menu);
+    session.defaultSession.setPermissionRequestHandler((_, permission, allow) =>
+      allow(permission === "clipboard-sanitized-write"));
+    openWindow();
+    starting = backend.start();
+    const url = await starting;
+    if (closing) return;
+    origin = new URL(url).origin;
+    await win?.loadURL(url);
+  }).catch(fail);
+}

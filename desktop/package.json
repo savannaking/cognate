@@ -1,0 +1,20 @@
+{
+  "name": "cognate",
+  "productName": "cognate",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A family tree and DNA workbench that runs on your own computer",
+  "author": "The cognate authors",
+  "license": "AGPL-3.0-or-later",
+  "main": "src/main.js",
+  "scripts": {
+    "assemble": "node scripts/assemble.mjs",
+    "dist": "electron-builder --win nsis --x64 --publish never",
+    "test": "node --test test/backend.test.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "^1.55.0"
+  }
+}

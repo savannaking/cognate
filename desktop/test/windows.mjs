@@ -1,0 +1,110 @@
+// Installs, uses, updates and removes the built installers the way a person would. It installs
+// cognate for the current user, so it is meant for a throwaway Windows computer (the GitHub build).
+//   node test/windows.mjs <cognate-setup.exe> <a newer cognate-setup.exe>
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { _electron } from "playwright-core";
+
+if (!process.env.CI) throw new Error("This installs and removes cognate; it only runs in CI.");
+const [setup, newer] = process.argv.slice(2).map((f) => path.resolve(f));
+const shots = path.resolve("test-output");
+fs.mkdirSync(shots, { recursive: true });
+// People's folders have spaces and accents in them.
+const dataDir = path.join(os.tmpdir(), "Zoë Test", "cognate-data");
+const env = { ...process.env, COGNATE_DATA_DIR: dataDir };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const step = (s) => console.log(`\n== ${s}`);
+
+const ps = (script) => execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).trim();
+const list = (json) => (json ? [JSON.parse(json)].flat() : []);
+const installed = () => list(ps(`Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* |
+  Where-Object DisplayName -like 'cognate*' | Select-Object DisplayName, DisplayVersion, UninstallString, QuietUninstallString | ConvertTo-Json`));
+let dir;
+const running = () => list(ps(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${dir}\\*' } |
+  Select-Object ProcessId, Name | ConvertTo-Json`));
+
+async function until(what, check, ms = 120_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { const v = await check(); if (v) return v; await sleep(500); }
+  throw new Error(`Timed out waiting for ${what}`);
+}
+const allGone = () => until("every program to stop", () => running().length === 0, 60_000);
+const address = () => until("cognate to open", () => {
+  try { return JSON.parse(fs.readFileSync(path.join(dataDir, "running.json"), "utf8")).url; } catch { return null; }
+});
+const launch = () => spawn(path.join(dir, "cognate.exe"), { env, detached: true, stdio: "ignore" }).unref();
+const hasTester = async (url) => (await (await fetch(url + "local")).text()).includes("Tester-0001");
+
+try {
+  step("install");
+  execFileSync(setup, ["/S"]);
+  dir = await until("the install", () => {
+    const found = [path.join(process.env.LOCALAPPDATA, "Programs", "cognate")].find((d) => fs.existsSync(path.join(d, "cognate.exe")));
+    return installed().length && found;
+  });
+  console.log(dir, installed()[0].DisplayVersion);
+  for (const p of running()) try { process.kill(p.ProcessId); } catch { /* already gone */ }
+  await allGone();
+
+  step("first start, and add a person");
+  let began = Date.now();
+  const app = await _electron.launch({ executablePath: path.join(dir, "cognate.exe"), env, timeout: 60_000 });
+  const page = await app.firstWindow();
+  await page.waitForURL(/^http:\/\/127\.0\.0\.1/, { timeout: 180_000 });
+  console.log(`open after ${((Date.now() - began) / 1000).toFixed(1)} s`);
+  await page.screenshot({ path: path.join(shots, "1-first-start.png") });
+  await page.getByRole("link", { name: "Add person" }).first().click();
+  await page.getByLabel("Given names").fill("Zoë");
+  await page.getByLabel("Surname at birth").fill("Tester");
+  await page.getByRole("button", { name: "Add person" }).click();
+  await page.waitForURL(/person\/Tester-0001/, { timeout: 30_000 });
+  await page.screenshot({ path: path.join(shots, "2-added-person.png"), fullPage: true });
+  await app.close();
+  await allGone();
+
+  step("start again: the person is still there");
+  began = Date.now();
+  launch();
+  let url = await address();
+  console.log(`open after ${((Date.now() - began) / 1000).toFixed(1)} s`);
+  assert.ok(await hasTester(url));
+
+  step("the app is killed, then started again");
+  execFileSync("taskkill", ["/F", "/IM", "cognate.exe"]);
+  console.log("left running:", running().map((p) => p.Name).join(", ") || "nothing");
+  fs.rmSync(path.join(dataDir, "running.json"));
+  launch();
+  url = await address();
+  assert.ok(await hasTester(url));
+
+  step("update while it is open");
+  execFileSync(newer, ["/S"]);
+  await until("the update", () => installed()[0]?.DisplayVersion !== undefined && fs.existsSync(path.join(dir, "cognate.exe")));
+  console.log("now", installed()[0].DisplayVersion, "- running:", running().map((p) => p.Name).join(", ") || "nothing");
+  assert.equal(installed().length, 1);
+  assert.notEqual(installed()[0].DisplayVersion, "0.1.0");
+  fs.rmSync(path.join(dataDir, "running.json"), { force: true });
+  launch();
+  url = await address();
+  assert.ok(await hasTester(url));
+
+  step("close the window");
+  execFileSync("taskkill", ["/IM", "cognate.exe"]);   // without /F: asks, like the X button
+  await allGone();
+
+  step("uninstall: the family tree stays");
+  const [, exe] = installed()[0].QuietUninstallString.match(/^"([^"]+)"/);
+  execFileSync(exe, ["/S", "/currentuser"]);
+  await until("the uninstall", () => installed().length === 0 && !fs.existsSync(path.join(dir, "cognate.exe")));
+  assert.ok(fs.existsSync(path.join(dataDir, "database", "PG_VERSION")));
+  console.log("\nAll passed.");
+} catch (e) {
+  console.error(e);
+  if (dir) console.error("running:", running());
+  process.exitCode = 1;
+} finally {
+  if (fs.existsSync(path.join(dataDir, "logs"))) fs.cpSync(path.join(dataDir, "logs"), path.join(shots, "logs"), { recursive: true });
+}

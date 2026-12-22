@@ -1,0 +1,33 @@
+# desktop
+
+cognate as an ordinary Windows app: an installer, a window, and no Docker. It runs the same
+`dna-api`, `tree-app` and `db/changes` as the Docker setup, with a Postgres and a Python of its own.
+
+`src/main.js` is the Electron window. `src/backend.js` starts Postgres, applies any new
+changesets (`backend/migrate.py`, which reads the same files as Liquibase), then starts dna-api
+(`backend/serve.py`) and tree-app, and stops them all when the window closes. Everything
+listens on 127.0.0.1 only, on ports that are free at the time.
+
+The family tree is in `%LOCALAPPDATA%\cognate-data`, apart from the Docker setup's. Updating
+and uninstalling leave it alone. `logs\` in there has what each program said in the latest start.
+`COGNATE_DATA_DIR` puts it somewhere else.
+
+## Build it
+
+On Windows, with Node 22 and Visual Studio's C++ tools:
+
+```powershell
+npm ci
+npm run assemble     # collects Postgres, Python, dna-api and the built tree-app in payload\
+npm run dist         # dist\cognate-setup-<version>.exe
+```
+
+GitHub does this for every push to the `desktop` branch (`.github/workflows/desktop.yml`), then
+installs, uses, updates and removes the result (`test/windows.mjs`). A tag like `desktop-v0.1.0`
+puts the installer on the Releases page.
+
+`npm test` runs `src/backend.js` on its own, also on Linux and Mac; `test/backend.test.mjs`
+says what it needs. `python -m pytest test` checks `migrate.py`.
+
+A changeset in `db/changes` can use only the parts of Liquibase's format that `migrate.py`
+reads. It stops with an error at anything else.

@@ -1,0 +1,26 @@
+appId: io.github.savannaking.cognate
+productName: cognate
+directories:
+  output: dist
+files:
+  - src/**/*
+  - package.json
+# Everything the app starts (Postgres, Python and dna-api, the built tree-app) has to be real
+# files on disk, so it sits beside the app instead of inside app.asar.
+extraResources:
+  - from: payload
+    to: payload
+  - from: ../LICENSE
+    to: LICENSE.txt
+win:
+  # Not signed yet: Windows shows "Windows protected your PC" on a downloaded copy.
+  target: nsis
+nsis:
+  # Installs for the current user only, so nobody needs an administrator password.
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  shortcutName: cognate
+  artifactName: cognate-setup-${version}.${ext}
+  # The family tree is not in Electron's own folder, and uninstalling must never delete it.
+  deleteAppDataOnUninstall: false

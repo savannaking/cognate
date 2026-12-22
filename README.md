@@ -11,6 +11,7 @@ ancestors they came from.
 | [`tree-app`](tree-app) | the web app (Next.js) |
 | [`dna-api`](dna-api) | the API everything about people and kits goes through (FastAPI); [`openapi.yaml`](dna-api/openapi.yaml) is the contract |
 | [`db`](db) | the Postgres schema, as Liquibase changesets |
+| [`desktop`](desktop) | the Windows app: the three above in an installer, without Docker |
 
 ## Run it
 
