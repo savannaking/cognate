@@ -98,7 +98,7 @@ keeps every row it changed, as it was, in `dna.person_merges`.
 ## Undo
 
 Every change to people and kits made through the API is recorded row by row, as it was before and
-after, by triggers in the database (`db/changes/0015_undo.sql`), and kept 90 days: `listChanges`,
+after, by triggers in the database (`dna.record_change`), and kept 90 days: `listChanges`,
 `undoChange`, `redoChange`. Requests with the same `X-Change-Id` header are one change; tree-app sends
 one per form. An undo puts back only what the change did, keeps anything else that has happened to
 those rows since, and is refused, saying why, when what it did has been built on. Not recorded: what
@@ -115,7 +115,7 @@ away and forgotten, and it cannot be faked by endogamy, while two matches from a
 sharing DNA with each other is cheap and often about a line of their own.
 
 `reconstructAncestors` works this out for every pair of overlapping segments and stores it
-(`dna.segment_sides`, changeset 0010); `segmentSides` (`/people/{id}/segment-sides`) reads it
+(`dna.segment_sides`); `segmentSides` (`/people/{id}/segment-sides`) reads it
 back and the chromosome painter colours by it. [`dna_api/sides.py`](dna_api/sides.py) has the
 whole argument. In short:
 

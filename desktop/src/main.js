@@ -2,7 +2,7 @@
 const { app, BrowserWindow, Menu, dialog, shell, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { Backend, WINDOW_COOKIE, payloadPaths } = require("./backend.js");
+const { Backend, OldTreeError, WINDOW_COOKIE, payloadPaths } = require("./backend.js");
 const { isSignIn, openSignIn } = require("./sign-in.js");
 
 // %LOCALAPPDATA%\cognate-data: not the roaming profile (a database must not be synced between
@@ -33,7 +33,8 @@ const backend = new Backend({
 
 function fail(e) {
   if (closing || leaving) return;
-  dialog.showErrorBox("cognate had to stop",
+  if (e instanceof OldTreeError) dialog.showErrorBox("cognate can't open this family tree", `${e.message}\n\n${dataDir}`);
+  else dialog.showErrorBox("cognate had to stop",
     `${e.message}\n\nYour family tree is still in ${dataDir}. Opening cognate again may be all it needs.`);
   app.quit();
 }

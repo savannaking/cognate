@@ -7,7 +7,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 
-const { Backend, WINDOW_COOKIE } = createRequire(import.meta.url)("../src/backend.js");
+const { Backend, OldTreeError, WINDOW_COOKIE } = createRequire(import.meta.url)("../src/backend.js");
 const root = path.resolve(import.meta.dirname, "../..");
 const e = process.env;
 e.DNA_API_WIKITREE_URL = "";     // nothing here may call the real WikiTree
@@ -51,4 +51,38 @@ test("starts, stops, and starts again on the same tree", { skip }, async () => {
   assert.deepEqual(await leftOver([orphan]), []);
   assert.equal(fs.readFileSync(next.log("migrate"), "utf8"), "", "nothing left to apply");
   await next.stop();
+});
+
+test("leaves a tree from before the starting schema alone, and says so", { skip }, async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "cognate-old-"));
+  const changes = path.join(dataDir, "old changes");
+  fs.mkdirSync(changes);
+  fs.writeFileSync(path.join(changes, "0001_baseline.sql"), `--liquibase formatted sql
+--changeset baseline:0001-1-schemas splitStatements:false stripComments:false
+CREATE SCHEMA wikitree;
+CREATE TABLE wikitree.tree_private AS SELECT 'Tester-0001' AS wikitree_id;
+`);
+  const old = new Backend({ paths: { ...paths, changes }, dataDir });
+  fs.mkdirSync(old.logs);
+  const server = await old.startDatabase(old.settings().databasePassword);
+  const migrate = (folder) => old.run("migrate", paths.python, [paths.migrate, folder],
+    { env: { DNA_API_DATABASE_URL: server + "tree", COGNATE_CREATE_FROM: server + "postgres" }, ok: [0, 3] });
+  assert.equal(await migrate(changes), 0);
+  await old.stop();
+
+  const now = new Backend({ paths, dataDir });
+  await assert.rejects(now.start(), (e) => e instanceof OldTreeError && /before 0\.6\.0/.test(e.message)
+    && !/Traceback|failed/.test(e.message));
+  await now.stop();
+
+  // still the tree it was: the version that made it finds it as it left it
+  const again = new Backend({ paths: { ...paths, changes }, dataDir });
+  const back = await again.startDatabase(again.settings().databasePassword);
+  await again.run("migrate", paths.python, ["-c", `import psycopg, sys
+with psycopg.connect(sys.argv[1]) as c:
+    print(c.execute("SELECT id FROM migrations.applied").fetchall(),
+          c.execute("SELECT wikitree_id FROM wikitree.tree_private").fetchall())`, back + "tree"]);
+  assert.equal(fs.readFileSync(again.log("migrate"), "utf8").trim(),
+    "[('baseline:0001-1-schemas',)] [('Tester-0001',)]");
+  await again.stop();
 });

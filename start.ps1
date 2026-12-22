@@ -33,7 +33,13 @@ try {
     $failed = $LASTEXITCODE
     $migrate = docker compose @files ps -a migrate --format "{{.State}} {{.ExitCode}}" 2>$null
     if ($migrate -match "exited ([1-9]\d*)") {
-        docker compose @files logs --no-log-prefix migrate
+        $log = (docker compose @files logs --no-log-prefix migrate) -join "`n"
+        if ($log -match 'from before 0\.6\.0') {
+            throw ("The tree in the Docker volume cognate_pgdata was made by a version of cognate from before 0.6.0, " +
+                "and this version can't open it. Nothing in it has been changed. To start with an empty tree, run " +
+                "'docker compose down -v' here (that deletes the old tree for good), then start.ps1 again.")
+        }
+        $log
         throw "A changeset failed to apply (the Liquibase output is above); dna-api and the app weren't started."
     }
     if ($failed) { throw "docker compose up failed (see above)" }

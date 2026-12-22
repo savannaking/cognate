@@ -2978,7 +2978,7 @@ components:
         job_id: {type: integer}
         kind: {type: string, enum: [ancestors, refresh]}
         wikitree_id: {type: [string, 'null'], description: Whose ancestors; null for a refresh.}
-        reason: {type: string, enum: [added, daily, button, signed_in]}
+        reason: {type: string, enum: [added, button, signed_in]}
         state: {type: string, enum: [queued, running, done, failed]}
         requested_at: {type: string, format: date-time}
         started_at: {type: [string, 'null'], format: date-time}
