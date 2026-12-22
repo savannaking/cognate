@@ -99,5 +99,6 @@ if (!app.requestSingleInstanceLock()) {
     if (closing) return;
     origin = new URL(url).origin;
     await win?.loadURL(url);
+    win?.webContents.navigationHistory.clear();   // Back must not lead to the "Starting" page
   }).catch(fail);
 }

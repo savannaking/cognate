@@ -25,6 +25,7 @@ export default function PersonLink({ p, id, showDates = true }: { p?: LinkPerson
       <Link href={`/person/${p.wikitree_id}`} className={`person-link ${p.sex || "U"}`}>
         {displayName(p)}
       </Link>
+      {!p.given_names && <span className="muted small"> {p.wikitree_id}</span>}
       {span && <span className="muted small"> {span}</span>}
     </>
   );

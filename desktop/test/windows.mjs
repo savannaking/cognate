@@ -56,12 +56,15 @@ try {
   await page.waitForURL(/^http:\/\/127\.0\.0\.1/, { timeout: 180_000 });
   console.log(`open after ${((Date.now() - began) / 1000).toFixed(1)} s`);
   await page.screenshot({ path: path.join(shots, "1-first-start.png") });
-  await page.getByRole("link", { name: "Add person" }).first().click();
+  await page.getByRole("link", { name: "Add yourself" }).click();
   await page.getByLabel("Given names").fill("Zoë");
   await page.getByLabel("Surname at birth").fill("Tester");
-  await page.getByRole("button", { name: "Add person" }).click();
+  await page.getByRole("button", { name: "Add me" }).click();
   await page.waitForURL(/person\/Tester-0001/, { timeout: 30_000 });
   await page.screenshot({ path: path.join(shots, "2-added-person.png"), fullPage: true });
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("heading", { name: "Search" }).waitFor();
+  assert.ok(await page.getByRole("button", { name: "Back" }).isDisabled(), "nothing before the first page");
   await app.close();
   await allGone();
 
@@ -85,7 +88,7 @@ try {
   await until("the update", () => installed()[0]?.DisplayVersion !== undefined && fs.existsSync(path.join(dir, "cognate.exe")));
   console.log("now", installed()[0].DisplayVersion, "- running:", running().map((p) => p.Name).join(", ") || "nothing");
   assert.equal(installed().length, 1);
-  assert.notEqual(installed()[0].DisplayVersion, "0.1.0");
+  assert.match(installed()[0].DisplayVersion, /\.999$/);
   fs.rmSync(path.join(dataDir, "running.json"), { force: true });
   launch();
   url = await address();

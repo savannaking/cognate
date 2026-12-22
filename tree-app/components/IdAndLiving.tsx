@@ -13,8 +13,8 @@ export default function IdAndLiving({ defaultId = "", defaultLiving }: { default
 
   return (
     <>
-      <label>WikiTree ID (leave blank for a new private person)
-        <input name="wikitree_id" value={id} placeholder="e.g. Sample-412"
+      <label>WikiTree ID, if any
+        <input name="wikitree_id" value={id} placeholder="usually blank"
           onChange={(e) => {
             setId(e.target.value);
             if (!touched) setLiving(!/^[^\s*]+-[1-9]\d*$/.test(e.target.value.trim()));

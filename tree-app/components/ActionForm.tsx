@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 
 export interface FormState {
   error?: { title: string; message: string };
@@ -24,7 +24,13 @@ export default function ActionForm({ action, children, className, submit = "Save
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
-    <form action={formAction} className={className}>
+    // Submitted by hand: React empties a form after its action, which would throw away what was
+    // typed whenever dna-api refuses it. (`action` still serves until the page's scripts load.)
+    <form action={formAction} className={className} onSubmit={(e) => {
+      e.preventDefault();
+      const data = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+      startTransition(() => formAction(data));
+    }}>
       {state.error && !pending && (
         <div className="problem" role="alert"><strong>{state.error.title}</strong><div>{state.error.message}</div></div>
       )}

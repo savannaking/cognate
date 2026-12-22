@@ -33,9 +33,9 @@ deletes your tree.
 
 ## Start a tree
 
-1. **Add person**: leave the WikiTree ID blank for someone private; they get a made-up ID like
-   `Tester-0001` (WikiTree never issues a number with a leading zero). Add their parents from
-   their page.
+1. **Add yourself**, and your parents with you or later. Living people are private and get a
+   made-up ID like `Tester-0001` (WikiTree never issues a number with a leading zero). Add people
+   who have died on WikiTree, then enter their WikiTree ID as the parent here.
 2. **Add DNA kit** from their page, and tick that it is in your own account if it is.
 3. **DNA tests > Upload segment file**: a GEDmatch segment download, a MyHeritage match page's
    segments, or a saved 23andMe comparison page.

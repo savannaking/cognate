@@ -12,8 +12,8 @@ interface Hit {
 }
 
 /** A WikiTree ID field with a search beside it: type "surname [given] [year]" and pick. */
-export default function PersonPicker({ name, label, defaultValue = "", help }: {
-  name: string; label: string; defaultValue?: string; help?: string;
+export default function PersonPicker({ name, label, defaultValue = "", help, required }: {
+  name: string; label: string; defaultValue?: string; help?: string; required?: boolean;
 }) {
   const [id, setId] = useState(defaultValue);
   const [q, setQ] = useState("");
@@ -41,7 +41,7 @@ export default function PersonPicker({ name, label, defaultValue = "", help }: {
   return (
     <div className="picker">
       <label>{label}
-        <input name={name} value={id} onChange={(e) => setId(e.target.value)} placeholder="WikiTree ID" />
+        <input name={name} value={id} onChange={(e) => setId(e.target.value)} placeholder="WikiTree ID" required={required} />
       </label>
       <input className="picker-search" value={q} onChange={(e) => setQ(e.target.value)}
         placeholder="find: surname given year" aria-label={`Find ${label.toLowerCase()}`} />

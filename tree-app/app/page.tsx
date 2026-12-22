@@ -32,9 +32,19 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
   }
   const count = results || error ? null : await peopleCount();
 
+  const empty = count !== null && count.wikitree + count.private === 0;
+
   return (
     <>
-      <h1>Search</h1>
+      {empty && (
+        <section className="panel welcome">
+          <h1>Start with yourself</h1>
+          <p>Add yourself first, then your parents, and work back from there. Living people stay
+            private, on this computer.</p>
+          <Link className="button" href="/person/new?self=1">Add yourself</Link>
+        </section>
+      )}
+      {empty ? <h2>Search</h2> : <h1>Search</h1>}
       <form className="search-form" action="/">
         <label>Surname (end with * for prefix)
           <input name="surname" defaultValue={surname} required />
@@ -54,11 +64,9 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
         <button type="submit">Search</button>
       </form>
 
-      {count && (
+      {count && !empty && (
         <p className="muted small">
-          {count.wikitree + count.private === 0
-            ? <>The tree is empty. <Link href="/person/new">Add the first person</Link>.</>
-            : `${count.wikitree.toLocaleString()} people from WikiTree and ${count.private.toLocaleString()} private.`}
+          {`${count.wikitree.toLocaleString()} people from WikiTree and ${count.private.toLocaleString()} private.`}
         </p>
       )}
       {error && <ApiProblem error={error} />}

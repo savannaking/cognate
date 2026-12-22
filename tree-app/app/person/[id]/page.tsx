@@ -66,6 +66,7 @@ export default async function PersonPage({ params }: { params: Params }) {
     return (
       <>
         <Link className="parent-link" href={`/person/${id}`}>{q ? displayName(q) : id}</Link>
+        {q && !q.given_names && <span className="muted small"> {id}</span>}
         {born && <span className="muted small"> b. {born}</span>}
       </>
     );

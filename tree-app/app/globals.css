@@ -69,6 +69,10 @@ h3 { font-size: 1.3rem; }
 .site-header .nav { flex: 1; }
 .site-header .nav a:not(.brand) { color: var(--text-2); font-size: 14px; }
 .site-header .nav a:not(.brand):hover { color: var(--accent-hover); }
+.back { min-height: 40px; padding: 0 12px; border-radius: 8px; background: none; color: var(--text-2); border-color: var(--border);
+  font-size: 14px; font-weight: 400; }
+.back:hover { background: var(--accent-soft); color: var(--ink); }
+.back:disabled { background: none; color: var(--muted); }
 .brand { font-family: var(--serif); font-size: 22px; font-weight: 600; color: var(--ink); margin-right: 8px; }
 .brand:hover { color: var(--ink); }
 .header-search { display: flex; }
@@ -107,6 +111,9 @@ table.results th { text-align: left; font-weight: 600; color: var(--muted); font
 table.results td { border-bottom: 1px solid var(--divider); padding: 8px; vertical-align: top; }
 table.results th.num, table.results td.num { text-align: right; white-space: nowrap; }
 .table-wrap { overflow-x: auto; }
+
+.welcome { margin-bottom: 32px; padding: 32px; }
+.welcome p { margin: 0 0 20px; color: var(--text-2); max-width: 60ch; }
 
 /* ---- profile: main column plus a sidebar that wraps under on narrow screens */
 .person-page { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
@@ -232,6 +239,12 @@ ul.columns { columns: 3 240px; padding-left: 18px; }
 /* ---- forms */
 .check { flex-direction: row !important; align-items: center; gap: 8px !important; color: var(--text) !important; }
 label.inline { display: flex; flex-direction: column; gap: 4px; font-size: 0.8125rem; color: var(--muted); margin-top: 10px; }
+.parent-fields + .parent-fields { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--divider); }
+.parent-fields h3 { margin: 0 0 8px; }
+.parent-fields .picker { max-width: 420px; }
+.parent-fields .help { margin: 8px 0 0; }
+.parent-status { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-bottom: 12px; }
+.parent-status .check { display: flex; }
 .picker { display: flex; flex-direction: column; gap: 4px; position: relative; }
 .picker label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8125rem; color: var(--muted); }
 .picker-search { font-size: 0.8125rem; }
