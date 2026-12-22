@@ -64,32 +64,19 @@ def test_the_other_shapes_marriages_come_in():
     assert profile_row({"Id": 5, "Name": "Example-5", "Spouses": []})["spouses"] == []
 
 
-def test_ancestors():
-    w = api([{"user_id": 101, "status": 0, "ancestors": [
-        {"Id": 101, "Name": "Sample-1", "Father": 102}, {"Id": 102, "Name": "Sample-2"}]}])
-    who, rows = w.ancestors("Old-9", 4)            # merged into Sample-1 on WikiTree
-    assert who["wikitree_id"] == "Sample-1" and len(rows) == 2
+def test_one_person():
+    w = api([{"status": "", "resultByKey": {"Old-9": {"Id": 9, "status": "Redirected to 101/Sample-1"}},
+              "people": {"101": {"Id": 101, "Name": "Sample-1", "Father": 102}}}])
+    assert w.person("Old-9")["wikitree_id"] == "Sample-1"       # merged into it on WikiTree
     [q] = w.asked
-    assert (q["action"], q["key"], q["depth"], q["appId"]) == ("getAncestors", "Old-9", "4", "cognate")
+    assert (q["action"], q["keys"], q["appId"]) == ("getPeople", "Old-9", "cognate")
     assert "Bio" not in q["fields"].split(",")
-
-
-def test_getancestors_failing_getpeople_is_asked():
-    w = api(b"<html>Internal Error</html>", [{"status": "",
-            "resultByKey": {"Old-9": {"Id": 9, "status": "Redirected to 101/Sample-1"}},
-            "people": {"102": {"Id": 102, "Name": "Sample-2"}, "101": {"Id": 101, "Name": "Sample-1", "Father": 102}}}])
-    who, rows = w.ancestors("Old-9", 4)
-    assert who["wikitree_id"] == "Sample-1" and len(rows) == 2
-    assert [(q["action"], q.get("ancestors")) for q in w.asked] == [("getAncestors", None), ("getPeople", "4")]
-    w = api(b"<html>Internal Error</html>", [{"status": "", "people": [],
-            "resultByKey": {"Nobody-1": {"Id": None, "status": "Invalid profile"}}}])
-    with pytest.raises(NotOnWikiTree):
-        w.ancestors("Nobody-1", 4)
 
 
 def test_nobody_there():
     with pytest.raises(NotOnWikiTree):
-        api([{"user_name": "Nobody-1", "status": "Illegal WikiTree ID"}]).ancestors("Nobody-1", 4)
+        api([{"status": "", "people": [],
+              "resultByKey": {"Nobody-1": {"Id": None, "status": "Invalid profile"}}}]).person("Nobody-1")
 
 
 @pytest.mark.parametrize("answer", [
@@ -97,7 +84,7 @@ def test_nobody_there():
     TimeoutError(), b"<html>Back soon</html>", [], [{"status": "Limit exceeded."}]])
 def test_worth_trying_again(answer):
     with pytest.raises(WikiTreeUnavailable):
-        api(answer, answer).ancestors("Sample-1", 4)
+        api(answer).person("Sample-1")
 
 
 def test_people_and_merged_profiles():

@@ -699,6 +699,7 @@ UPDATE wikitree.fetch_jobs j
 SET state = 'running', started_at = now(), attempts = j.attempts + 1, message = NULL
 WHERE j.job_id = (SELECT x.job_id FROM wikitree.fetch_jobs x
                   WHERE x.state = 'queued' AND x.not_before <= now()
+                    AND ({only_people} = '' OR x.kind = 'ancestors')
                   ORDER BY x.kind = 'refresh', x.job_id LIMIT 1)
 RETURNING to_jsonb(j)::text
 """
@@ -707,6 +708,7 @@ UPDATE_FETCH_JOB_SQL = """
 UPDATE wikitree.fetch_jobs
 SET state = {state}, total = nullif({total}, '')::int, done = {done}::int, added = {added}::int,
     changed = {changed}::int, message = nullif({message}, ''),
+    attempts = CASE WHEN {saved} = '' THEN attempts ELSE 1 END,
     not_before = now() + {minutes}::int * interval '1 minute',
     finished_at = CASE WHEN {state} IN ('done', 'failed') THEN now() END
 WHERE job_id = {job_id}::int RETURNING job_id
@@ -714,7 +716,32 @@ WHERE job_id = {job_id}::int RETURNING job_id
 
 SAVE_PROFILES_SQL = "SELECT wikitree.save_profiles({profiles}::jsonb, {moved}::jsonb, {asked}::jsonb)::text"
 
-WIKITREE_IDS_SQL = "SELECT id FROM wikitree.person ORDER BY id"
+# Profiles merged on WikiTree that people here still name as a parent, though they never were here.
+RELINK_PARENTS_SQL = """
+UPDATE wikitree.person x
+SET father_id = coalesce(({moved}::jsonb->>x.father_id::text)::int, x.father_id),
+    mother_id = coalesce(({moved}::jsonb->>x.mother_id::text)::int, x.mother_id)
+WHERE {moved}::jsonb ? x.father_id::text OR {moved}::jsonb ? x.mother_id::text RETURNING id
+"""
+
+WIKITREE_IDS_SQL = """
+SELECT id FROM wikitree.person
+WHERE {before} = '' OR fetched_at IS NULL OR fetched_at < nullif({before}, '')::timestamptz ORDER BY id
+"""
+
+# Parents WikiTree has who aren't here yet: of anyone here, or of one person and everyone above them.
+MISSING_PARENTS_SQL = """
+SELECT DISTINCT q.id FROM wikitree.person x CROSS JOIN LATERAL (VALUES (x.father_id), (x.mother_id)) q(id)
+WHERE q.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM wikitree.person y WHERE y.id = q.id) ORDER BY q.id
+"""
+MISSING_ANCESTORS_SQL = """
+WITH RECURSIVE up(id) AS (
+  SELECT {person}::int
+  UNION
+  SELECT q.id FROM up JOIN wikitree.person x ON x.id = up.id
+  CROSS JOIN LATERAL (VALUES (x.father_id), (x.mother_id)) q(id) WHERE q.id IS NOT NULL)
+SELECT id FROM up WHERE NOT EXISTS (SELECT 1 FROM wikitree.person y WHERE y.id = up.id) ORDER BY id
+"""
 
 # How the fetching stands: counts, the refresh of everyone (the open one, else the latest),
 # when the next is due, and people being fetched or whose last fetch failed.
@@ -904,18 +931,25 @@ class Tree(Protocol):
     def queue_due_fetches(self) -> None:
         """Queue what is due: stand-ins not asked about yet, and once a day everyone."""
 
-    def next_fetch_job(self) -> dict | None:
-        """Take the next job that is due (it is now running); None if there is none."""
+    def next_fetch_job(self, only_people: bool = False) -> dict | None:
+        """Take the next job that is due (it is now running); None if there is none.
+        `only_people`: not a refresh of everyone."""
 
     def update_fetch_job(self, job_id: int, state: str, progress: dict, message: str = "",
                          wait_minutes: int = 0) -> None:
-        """Record how a job stands. `progress`: total, done, added, changed."""
+        """Record how a job stands. `progress`: total, done, added, changed, and whether anyone
+        was saved in this try (then its count of failed tries starts over)."""
 
     def save_profiles(self, profiles: list[dict], moved: dict, asked: dict) -> dict:
         """Save profiles from WikiTree (wikitree.save_profiles): {added, changed, new_parents}."""
 
-    def wikitree_ids(self) -> list[int]:
-        """The numeric WikiTree ID of everyone in wikitree.person."""
+    def wikitree_ids(self, before: str = "") -> list[int]:
+        """The numeric WikiTree ID of everyone in wikitree.person, or only of those last fetched
+        before a moment."""
+
+    def missing_parents(self, person: int | None = None) -> list[int]:
+        """Numeric IDs of parents that WikiTree has and wikitree.person doesn't: of this person
+        and their ancestors, or of everyone."""
 
     def fetch_status(self) -> dict:
         """How the fetching stands, as FETCH_STATUS_SQL."""
@@ -1160,8 +1194,8 @@ class _Base:
     def queue_due_fetches(self):
         self._rows(QUEUE_DUE_FETCHES_SQL, {})
 
-    def next_fetch_job(self):
-        rows = self._rows(NEXT_FETCH_JOB_SQL, {})
+    def next_fetch_job(self, only_people=False):
+        rows = self._rows(NEXT_FETCH_JOB_SQL, {"only_people": "yes" if only_people else ""})
         return json.loads(rows[0][0]) if rows else None
 
     def update_fetch_job(self, job_id, state, progress, message="", wait_minutes=0):
@@ -1169,15 +1203,22 @@ class _Base:
             "job_id": str(job_id), "state": state, "message": message, "minutes": str(wait_minutes),
             "total": "" if progress["total"] is None else str(progress["total"]),
             "done": str(progress["done"]), "added": str(progress["added"]),
-            "changed": str(progress["changed"])})
+            "changed": str(progress["changed"]), "saved": "yes" if progress.get("saved") else ""})
 
     def save_profiles(self, profiles, moved, asked):
         rows = self._rows(SAVE_PROFILES_SQL, {"profiles": json.dumps(profiles), "moved": json.dumps(moved),
                                               "asked": json.dumps(asked)})
+        if moved:
+            self._rows(RELINK_PARENTS_SQL, {"moved": json.dumps(moved)})
         return json.loads(rows[0][0])
 
-    def wikitree_ids(self):
-        return [int(r[0]) for r in self._rows(WIKITREE_IDS_SQL, {})]
+    def wikitree_ids(self, before=""):
+        return [int(r[0]) for r in self._rows(WIKITREE_IDS_SQL, {"before": before})]
+
+    def missing_parents(self, person=None):
+        rows = (self._rows(MISSING_PARENTS_SQL, {}) if person is None
+                else self._rows(MISSING_ANCESTORS_SQL, {"person": str(person)}))
+        return [int(r[0]) for r in rows]
 
     def fetch_status(self):
         return json.loads(self._rows(FETCH_STATUS_SQL, {})[0][0])

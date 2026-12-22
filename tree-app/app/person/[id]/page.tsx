@@ -66,7 +66,7 @@ export default async function PersonPage({ params }: { params: Params }) {
   const matched = kits.some((k) => hasMatches(k));
   const fetching = wt?.fetch?.state === "queued" || wt?.fetch?.state === "running";
   const addParent = (role: "father" | "mother") => wt?.[`${role}_on_wikitree`]
-    ? <span className="muted">{role} is on WikiTree, not here yet</span>
+    ? <span className="muted">{role} is on WikiTree, {fetching ? "not here yet" : "but not here: still being fetched, or a private profile"}</span>
     : <Link className="muted" href={`/person/new?child=${w}&role=${role}`}>+ add {role}</Link>;
   const parentLink = (id: string) => {
     const q = known.get(id);
@@ -237,7 +237,7 @@ export default async function PersonPage({ params }: { params: Params }) {
             <li>{p.mother ? parentLink(p.mother) : addParent("mother")}</li>
           </ul>
           {wt?.on && !fetching && (wt.father_on_wikitree || wt.mother_on_wikitree) && (
-            <ActionForm action={fetchPerson} submit="Get four more generations" busyLabel="Asking…">
+            <ActionForm action={fetchPerson} submit="Look for them again" busyLabel="Asking…">
               <input type="hidden" name="id" value={w} />
             </ActionForm>
           )}

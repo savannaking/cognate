@@ -33,16 +33,18 @@ the database (`wikitree.fetch_jobs`); [`dna_api/wikitree_api.py`](dna_api/wikitr
 to the WikiTree API.
 
 - **Someone who has died is added** (addPrivatePerson, or an update or rename that makes a private
-  row one) under a real WikiTree ID: `getAncestors`, depth 4 (or, when that
-  action fails on WikiTree's side, `getPeople` with four generations of ancestors). The private row is only a stand-in.
+  row one) under a real WikiTree ID: they are fetched, and then
+  their ancestors as far back as WikiTree has them: the parents that someone here has and who
+  aren't here themselves, until there are none. That way nobody is fetched twice where lines meet,
+  and a fetch that was cut off goes on from what is here. The private row is only a stand-in.
   When the profile arrives it is deleted, and its kits, tags and children move to the profile.
   A parent entered on it that WikiTree lacks becomes a parent override. The row is kept as it was
   in `wikitree.replaced_standins`, which is the only place its notes are then.
-- **Daily**, everyone in `wikitree.person`: `getPeople`, 100 at a time. It is due 24 hours after
-  the last one, however long the app was closed in between. A parent newly given on WikiTree is
-  fetched with their ancestors; a parent who was already beyond the edge is not, or the tree
-  would grow a generation a day. Someone WikiTree no longer shows is kept as they were. Profiles
+- **Daily**, everyone in `wikitree.person`: `getPeople`, 200 at a time. It is due 24 hours after
+  the last one, however long the app was closed in between. Parents newly given on
+  WikiTree are then followed as far as they go. Someone WikiTree no longer shows is kept as they were. Profiles
   merged or renamed on WikiTree are followed, with everything attached to them.
+- **People added go first**: a long fetch lets a newer one in between two requests.
 - **Not hammering**: one request at a time, at least 2 seconds apart, so at most 30 a minute
   where WikiTree allows 200. When it can't be reached a job tries again after 1, 5, 15, 60 and 180
   minutes, then waits for the next daily refresh.

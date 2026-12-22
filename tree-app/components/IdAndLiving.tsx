@@ -25,7 +25,7 @@ export default function IdAndLiving({ defaultId = "", defaultLiving }: { default
         {real && living
           ? "What you enter here stays private, on this computer. Nothing about living people is copied from WikiTree."
           : real
-          ? "Someone already on WikiTree: make changes about them on WikiTree. Their profile and four generations of their ancestors are copied here in the background."
+          ? "Someone already on WikiTree: make changes about them on WikiTree. Their profile and all their ancestors there are copied here in the background."
           : "No WikiTree ID: a made-up ID like Surname-0001 is given, and the person stays private."}
       </p>
     </>

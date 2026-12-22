@@ -45,9 +45,9 @@ deletes your tree.
 ## People from WikiTree
 
 Add someone who has died by their WikiTree ID, usually as a parent, and their public profile and
-four generations of their ancestors are copied here in the background. At the edge of what has
-been copied, a person's page offers four more generations. Everyone copied is refreshed once a
-day (after a day off, when cognate is next open), and the WikiTree page and each profile have a
+all their ancestors on WikiTree are copied here in the background, a generation at a time. For a
+long pedigree that takes several minutes; closed halfway, it goes on when cognate is next open.
+Everyone copied is refreshed once a day, and lines that have grown on WikiTree are followed (after a day off, when cognate is next open), and the WikiTree page and each profile have a
 button to do it now. Biographies stay on WikiTree. Only the IDs being asked for, and the app's
 name, are sent to WikiTree: nothing about your private people or your DNA.
 

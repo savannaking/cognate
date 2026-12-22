@@ -17,7 +17,7 @@ import urllib.request
 import certifi
 
 APP_ID = "cognate"
-BATCH = 100
+BATCH = 200             # WikiTree allows 1,000 when no relatives are asked for with them
 
 # What the WikiTree data here has always held (but for "no more siblings", which the API doesn't
 # give). Biographies are left on WikiTree on purpose.
@@ -35,10 +35,6 @@ TEXT = {"Prefix": "prefix", "RealName": "preferred_name", "Nicknames": "nickname
 
 class WikiTreeUnavailable(Exception):
     """WikiTree could not be reached, or is refusing for now: worth trying again later."""
-
-
-class WikiTreeBroken(WikiTreeUnavailable):
-    """WikiTree itself failed on this request; another kind of request may still work."""
 
 
 class NotOnWikiTree(Exception):
@@ -149,11 +145,11 @@ class WikiTreeApi:
                 data = json.loads(res.read())
         except urllib.error.HTTPError as e:
             if e.code >= 500:
-                raise WikiTreeBroken(f"WikiTree answered with an error ({e.code}).") from e
+                raise WikiTreeUnavailable(f"WikiTree answered with an error ({e.code}).") from e
             raise WikiTreeUnavailable("WikiTree asked for fewer requests for now." if e.code == 429
                                       else f"WikiTree refused the request ({e.code}).") from e
         except ValueError as e:                 # its error page, which comes with status 200
-            raise WikiTreeBroken("WikiTree answered with an error page.") from e
+            raise WikiTreeUnavailable("WikiTree answered with an error page.") from e
         except OSError as e:                    # no connection, a timeout, a certificate problem
             raise WikiTreeUnavailable(f"Could not reach WikiTree ({getattr(e, 'reason', e)}).") from e
         finally:
@@ -165,25 +161,14 @@ class WikiTreeApi:
             raise WikiTreeUnavailable("WikiTree asked for fewer requests for now.")
         return first
 
-    def ancestors(self, key: str, depth: int) -> tuple[dict, list[dict]]:
-        """(the person asked for, everyone returned: them and their ancestors), as rows. The
-        person's own ID can differ from `key` when the profile was merged into another."""
-        try:
-            got = self._get(action="getAncestors", key=key, depth=depth, resolveRedirect=1)
-        except WikiTreeBroken:
-            # getAncestors failed for every profile when this was written (December 2026), while
-            # getPeople gave the same people.
-            rows, target = self._people(key, ancestors=depth)
-            who = next((r for r in rows if r["id"] == target.get(key)), None)
-        else:
-            rows = [r for r in map(profile_row, _items(got.get("ancestors"))) if r]
-            parents = {r.get(c) for r in rows for c in ("father_id", "mother_id")}
-            who = (next((r for r in rows if r["wikitree_id"].casefold() == slug(key).casefold() or str(r["id"]) == key), None)
-                   or next((r for r in rows if r["id"] == _int(got.get("user_id"))), None)
-                   or next((r for r in rows if r["id"] not in parents), None))
+    def person(self, key: str) -> dict:
+        """The profile with this WikiTree ID, as a row. Its own ID can differ from `key` when the
+        profile was merged into another."""
+        rows, target = self._people(key)
+        who = next((r for r in rows if r["id"] == target.get(key)), None)
         if who is None:
             raise NotOnWikiTree(f"WikiTree has no public profile {key}.")
-        return who, rows
+        return who
 
     def people(self, ids: list[int]) -> tuple[list[dict], dict[int, int]]:
         """(rows, {old id: new id} for profiles merged into another one) for up to BATCH people.
@@ -192,9 +177,9 @@ class WikiTreeApi:
         here = {r["id"] for r in rows}
         return rows, {int(k): now for k, now in target.items() if now != int(k) and now in here}
 
-    def _people(self, keys: str, **params) -> tuple[list[dict], dict[str, int]]:
+    def _people(self, keys: str) -> tuple[list[dict], dict[str, int]]:
         """getPeople: (rows, {key: the id of the profile it stands for now})."""
-        got = self._get(action="getPeople", keys=keys, **params)
+        got = self._get(action="getPeople", keys=keys)
         if got.get("status"):
             raise WikiTreeUnavailable(f"WikiTree answered: {str(got['status'])[:200]}")
         rows = [r for r in map(profile_row, _items(got.get("people"))) if r]

@@ -42,7 +42,7 @@ class _Tree(tree_mod._Base):
 
 
 class WikiTree:
-    """A made-up WikiTree: a father, his parents, and one more generation above them."""
+    """A made-up WikiTree: a father, his parents, and two more generations above them."""
 
     def __init__(self):
         self.down, self.calls = False, []
@@ -54,20 +54,15 @@ class WikiTree:
         self.p[11]["spouses"] = [{"id": 12, "date": "19000500", "place": "Springfield"}]
         self.p[12]["spouses"] = [{"id": 11, "date": "19000500", "place": "Springfield"}]
         self.p[10]["categories"] = ["Springfield"]
-        self.depth = 2                          # shorter than the real one, to have an edge
 
-    def ancestors(self, key, depth):
+    def person(self, key):
         self.calls.append(key)
         if self.down:
             raise WikiTreeUnavailable("Could not reach WikiTree (offline).")
         who = next((r for r in self.p.values() if key.lower() in (r["wikitree_id"].lower(), str(r["id"]))), None)
         if who is None:
             raise NotOnWikiTree(f"WikiTree has no public profile {key}.")
-        out, layer = [], [who]
-        for _ in range(self.depth + 1):
-            out += layer
-            layer = [self.p[i] for r in layer for i in (r["father_id"], r["mother_id"]) if i in self.p]
-        return who, out
+        return who
 
     def people(self, ids):
         self.calls.append(list(ids))
@@ -102,6 +97,8 @@ def fetched(db, wt):
 
 
 def refresh(s):
+    # (a test is one transaction, in which now() stands still)
+    s.tree.conn.execute("UPDATE person SET fetched_at = fetched_at - interval '1 day'")
     s.ask(None)
     while s.work():
         pass
@@ -120,15 +117,74 @@ def test_a_stand_in_becomes_the_real_profile(db, fetched):
     assert db.one("SELECT c.slug FROM person_category JOIN category c ON c.id = category_id WHERE person_id = 10") == ("Springfield",)
 
 
-def test_the_edge_of_what_was_fetched(db, fetched, wt):
-    assert db.person("Sample-14") is None
-    e = db.person_fetch("Sample-13")
-    assert (e["father_on_wikitree"], e["mother_on_wikitree"], e["fetch"]) == (True, False, None)
+def test_every_line_to_its_end_and_nobody_twice(db, wt):
+    wt.p[12] |= {"father_id": 13, "mother_id": 99}      # the lines meet; 99 is private
+    s = Sync(db, wt)
+    s.ask("Sample-10", "added")
+    s.work()
+    assert db.wikitree_ids() == [10, 11, 12, 13, 14]
+    assert wt.calls == ["Sample-10", [11, 12], [13, 99], [14]]
+    assert db.one("SELECT state, total, done, added FROM fetch_jobs") == ("done", 5, 5, 5)
+    e = db.person_fetch("Sample-12")
+    assert (e["father_on_wikitree"], e["mother_on_wikitree"], e["fetch"]) == (False, True, None)
+
+
+def test_a_refresh_goes_on_where_a_line_stopped(db, fetched, wt):
+    db.conn.execute("DELETE FROM person WHERE id IN (13, 14)")      # as four generations left it
     refresh(fetched)
-    assert db.person("Sample-14") is None       # a refresh doesn't grow the tree by itself
-    fetched.ask("Sample-13")
+    assert db.wikitree_ids() == [10, 11, 12, 13, 14]
+
+
+def test_a_fetch_cut_off_goes_on(db, wt):
+    s = Sync(db, wt)
+    s.ask("Sample-10", "added")
+    people = wt.people
+
+    def offline_later(ids):
+        wt.down = 13 in ids
+        return people(ids)
+    wt.people = offline_later
+    s.work()
+    assert db.wikitree_ids() == [10, 11, 12]
+    assert db.one("SELECT state, attempts, done FROM fetch_jobs") == ("queued", 1, 3)
+    wt.down, wt.people, wt.calls = False, people, []
+    db.conn.execute("UPDATE fetch_jobs SET not_before = now()")
+    s.work()
+    assert wt.calls == ["Sample-10", [13], [14]]
+    assert db.one("SELECT state, done, added FROM fetch_jobs") == ("done", 5, 5)
+
+
+def test_a_refresh_cut_off_does_not_start_over(db, fetched, wt):
+    fetched.ask(None)
+    db.conn.execute("UPDATE person SET fetched_at = now() - interval '1 day' WHERE id > 12")
+    wt.calls = []
     fetched.work()
-    assert db.person("Sample-13")["father"] == "Sample-14"
+    assert wt.calls == [[13, 14]]
+
+
+def test_someone_added_during_a_long_fetch_goes_first(db, wt):
+    wt.p[30] = dict(wt.p[14], id=30, wikitree_id="Sample-30")
+    s = Sync(db, wt)
+    s.ask("Sample-10", "added")
+    people = wt.people
+
+    def add_someone(ids):
+        if 11 in ids:
+            s.ask("Sample-30", "added")
+        return people(ids)
+    wt.people = add_someone
+    s.work()
+    assert wt.calls == ["Sample-10", [11, 12], "Sample-30", [13], [14]]
+    assert not s.work()
+
+
+def test_a_parent_named_by_an_id_that_was_merged(db, wt):
+    wt.p[11]["father_id"] = 8
+    wt.merged = {8: 13}
+    s = Sync(db, wt)
+    s.ask("Sample-10", "added")
+    s.work()
+    assert db.person("Sample-11")["father"] == "Sample-13" and db.person("Sample-14")
 
 
 def test_a_parent_entered_here_that_wikitree_lacks(db, wt):
@@ -176,7 +232,7 @@ def test_refresh_brings_changes(db, fetched, wt):
     assert db.person("Sample-12")["father"] == "Sample-15"
     assert db.person("Sample-14") is not None
     r = db.fetch_status()["refresh"]
-    assert (r["state"], r["total"], r["done"], r["changed"], r["added"]) == ("done", 4, 4, 2, 2)
+    assert (r["state"], r["total"], r["done"], r["changed"], r["added"]) == ("done", 6, 6, 2, 1)
 
 
 def test_what_wikitree_leaves_out_is_kept(db, fetched, wt):

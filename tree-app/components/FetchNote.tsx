@@ -7,7 +7,9 @@ export default function FetchNote({ job, who }: { job: FetchJob | null; who: str
   if (!job || job.state === "done") return null;
   if (job.state === "running") {
     return <p className="help" role="status">Getting {who} from WikiTree, started at {formatTime(job.started_at)}
-      {job.total && job.kind === "refresh" ? ` (${job.done.toLocaleString()} of ${job.total.toLocaleString()} so far)` : ""}. Reload to see how it went.</p>;
+      {job.total && job.done < job.total
+        ? ` (${job.done.toLocaleString()} of ${job.total.toLocaleString()} so far)`
+        : job.done ? ` (${job.done.toLocaleString()} so far)` : ""}. Reload to see how it went.</p>;
   }
   if (job.state === "queued") {
     return <p className="help" role="status">{job.message

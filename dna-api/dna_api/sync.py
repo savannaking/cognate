@@ -1,14 +1,17 @@
 """Keeping the WikiTree data here up to date, in the background (never while a page waits).
 
-- Someone who has died is added with a real WikiTree ID: they and DEPTH generations of their
-  ancestors are fetched, and the real profile takes the place of the stand-in.
-- Once a day everyone in the WikiTree tables is fetched again. What counts is a day since the
+- Someone who has died is added with a real WikiTree ID: they and all their
+  ancestors on WikiTree are fetched, and the real profile takes the place of the stand-in.
+- Once a day everyone in the WikiTree tables is fetched again, and lines that WikiTree has
+  since taken further back are followed. What counts is a day since the
   last time, not an hour of the clock, so a computer that was off, or an app that was closed,
   catches up when it is next open.
 - Either can be asked for from the app at any time.
 
 What to do is a queue in the database (wikitree.fetch_jobs), worked through by one thread, so a
-fetch cut off by closing the app starts again next time. When WikiTree can't be reached a job
+fetch cut off by closing the app goes on next time. Ancestors are fetched by asking for the parents
+who are named by someone here and aren't here themselves, until there are none: so nobody is
+fetched twice however many lines lead to them, and what is here says where to go on. When WikiTree can't be reached a job
 waits and tries again, further apart each time.
 """
 import logging
@@ -20,7 +23,6 @@ from .wikitree_api import BATCH, NotOnWikiTree, WikiTreeApi, WikiTreeUnavailable
 
 log = logging.getLogger(__name__)
 
-DEPTH = 4
 RETRY_MINUTES = (1, 5, 15, 60, 180)     # then it counts as failed, until the next daily refresh
 LOOK_EVERY = 60                         # seconds between looks at whether something is due
 
@@ -79,16 +81,19 @@ class Sync:
                 log.exception("WikiTree sync")
             self._wake.wait(LOOK_EVERY)
 
-    def work(self) -> bool:
-        """Do the next job in the queue that is due; False if there is none."""
-        job = self.tree.next_fetch_job()
+    def work(self, only_people: bool = False) -> bool:
+        """Do the next job in the queue that is due; False if there is none. `only_people`:
+        not the refresh of everyone."""
+        job = self.tree.next_fetch_job(only_people)
         if job is None:
             return False
-        progress = {"total": None, "done": 0, "added": 0, "changed": 0}
+        # going on with a job that was cut off: with its counts so far
+        progress = {k: job[k] for k in ("total", "done", "added", "changed")} | {"saved": False}
         try:
             (self._ancestors if job["kind"] == "ancestors" else self._everyone)(job, progress)
         except WikiTreeUnavailable as e:
-            tries = job["attempts"]             # this one included
+            # this one included; starting over if it got further this time
+            tries = 1 if progress["saved"] else job["attempts"]
             if tries <= len(RETRY_MINUTES):
                 self.tree.update_fetch_job(job["job_id"], "queued", progress, str(e), RETRY_MINUTES[tries - 1])
             else:
@@ -106,38 +111,53 @@ class Sync:
             self.tree.update_fetch_job(job["job_id"], "done", progress)
         return True
 
-    def _save(self, progress: dict, rows: list[dict], moved: dict | None = None, asked: dict | None = None) -> list[int]:
+    def _save(self, progress: dict, rows: list[dict], moved: dict | None = None, asked: dict | None = None) -> None:
         out = self.tree.save_profiles(rows, moved or {}, asked or {})
         progress["added"] += out["added"]
         progress["changed"] += out["changed"]
+        progress["saved"] = True
         self.changed()
-        return out["new_parents"]
+
+    def _between(self, job: dict, progress: dict) -> None:
+        """Between two requests of a long job: note how far it is, stop if the app is closing,
+        and let people who were added in the meantime go first."""
+        self.tree.update_fetch_job(job["job_id"], "running", progress)
+        while not self._stop.is_set() and self.work(only_people=True):
+            pass
+        if self._stop.is_set():
+            raise WikiTreeUnavailable("Stopped when the app closed.")
 
     def _ancestors(self, job: dict, progress: dict) -> None:
         key = job["wikitree_id"]
-        who, rows = self.wikitree.ancestors(key, DEPTH)
+        who = self.wikitree.person(key)
         if who.get("is_living"):
             raise NotOnWikiTree(f"WikiTree has {who['wikitree_id']} as living, so nothing was fetched.")
-        progress["total"] = progress["done"] = len(rows)
-        self._save(progress, rows, asked={key: who["id"]})
+        self._save(progress, [who], asked={key: who["id"]})
+        progress["done"] = max(progress["done"], 1)
+        self._climb(job, progress, who["id"])
+        progress["total"] = progress["done"]
+
+    def _climb(self, job: dict, progress: dict, person: int | None = None) -> None:
+        """Fetch the ancestors of this person, or (None) of anyone here, who aren't here yet."""
+        asked: set[int] = set()         # those who don't come (private profiles) stay missing
+        while True:
+            self._between(job, progress)
+            batch = [i for i in self.tree.missing_parents(person) if i not in asked][:BATCH]
+            if not batch:
+                return
+            rows, moved = self.wikitree.people(batch)
+            asked.update(batch)
+            self._save(progress, rows, moved)
+            progress["done"] += len(rows)
 
     def _everyone(self, job: dict, progress: dict) -> None:
-        ids = self.tree.wikitree_ids()
+        ids = self.tree.wikitree_ids(job["requested_at"])       # not again if it was cut off
+        progress["done"] = 0
         progress["total"] = len(ids)
-        parents: set[int] = set()
         for i in range(0, len(ids), BATCH):
-            if self._stop.is_set():
-                raise WikiTreeUnavailable("Stopped when the app closed.")
+            self._between(job, progress)
             batch = ids[i:i + BATCH]
-            rows, moved = self.wikitree.people(batch)
-            parents.update(self._save(progress, rows, moved))
+            self._save(progress, *self.wikitree.people(batch))
             progress["done"] += len(batch)
-            self.tree.update_fetch_job(job["job_id"], "running", progress)
-        # Parents that someone here has newly been given on WikiTree. (Not every parent who is
-        # missing: that would grow the tree by a generation a day.)
-        for p in sorted(parents):
-            try:
-                _, rows = self.wikitree.ancestors(str(p), DEPTH)
-            except NotOnWikiTree:
-                continue
-            self._save(progress, rows)
+        self._climb(job, progress)
+        progress["total"] = progress["done"]

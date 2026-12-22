@@ -17,8 +17,9 @@ export default async function WikiTree() {
     <>
       <h1>WikiTree</h1>
       <p>
-        When you add someone who has died by their WikiTree ID, they and four generations of their
-        ancestors are copied here in the background. Everyone copied is refreshed once a day, or
+        When you add someone who has died by their WikiTree ID, they and all their ancestors
+        there are copied here in the background, which can take several minutes for a long
+        pedigree. Everyone copied is refreshed once a day, or
         when you next open this if a day was missed. Make changes about them on WikiTree.
       </p>
 
@@ -44,12 +45,12 @@ export default async function WikiTree() {
 
       {s.fetches.length > 0 && (
         <>
-          <h2>Not here yet ({s.fetches.length})</h2>
+          <h2>Ancestors still being fetched ({s.fetches.length})</h2>
           <ul>
             {s.fetches.map((f) => (
               <li key={f.wikitree_id}>
                 <PersonLink p={people.get(f.wikitree_id!)} id={f.wikitree_id!} />
-                <FetchNote job={f} who="them" />
+                <FetchNote job={f} who="them and their ancestors" />
               </li>
             ))}
           </ul>

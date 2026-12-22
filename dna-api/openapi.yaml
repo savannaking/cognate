@@ -39,7 +39,7 @@ tags:
   - name: wikitree
     description: |
       Fetching from the WikiTree API, in the background. Someone who has died and is added under
-      their real WikiTree ID is fetched with four generations of ancestors; everyone from
+      their real WikiTree ID is fetched with all their ancestors there; everyone from
       WikiTree is fetched again once a day. Nothing is ever sent to WikiTree but the IDs asked for.
 
 paths:
@@ -2022,11 +2022,11 @@ paths:
     post:
       tags: [wikitree]
       operationId: fetchPersonFromWikiTree
-      summary: Fetch a person and four generations of their ancestors from WikiTree now.
+      summary: Fetch a person and all their ancestors from WikiTree now.
       description: |
         For someone from WikiTree, or someone who has died and was entered under their real
-        WikiTree ID. (Adding such a person queues this by itself.) From the earliest ancestor
-        here it goes four generations further back. Returns at once; wikiTreeStatusOfPerson says
+        WikiTree ID. (Adding such a person queues this by itself.) The person is
+        fetched again, and those of their ancestors who aren't here yet. Returns at once; wikiTreeStatusOfPerson says
         how it went.
       parameters:
         - $ref: '#/components/parameters/fetch_person'
@@ -2723,8 +2723,8 @@ components:
     FetchJob:
       type: object
       description: |
-        One fetch from WikiTree. `ancestors` is a person and four generations of their
-        ancestors; `refresh` is everyone here.
+        One fetch from WikiTree. `ancestors` is a person and all their ancestors; `refresh`
+        is everyone here, and any ancestors of theirs who aren't here yet.
       required: [job_id, kind, wikitree_id, reason, state, requested_at, started_at, finished_at,
                  not_before, attempts, total, done, added, changed, message]
       properties:
@@ -2738,7 +2738,7 @@ components:
         finished_at: {type: [string, 'null'], format: date-time}
         not_before: {type: string, format: date-time, description: A queued fetch waits until then.}
         attempts: {type: integer}
-        total: {type: [integer, 'null'], description: 'People to fetch, once known.'}
+        total: {type: [integer, 'null'], description: 'People to fetch, once known. (How many ancestors someone has is only known at the end.)'}
         done: {type: integer}
         added: {type: integer, description: People who weren't here before.}
         changed: {type: integer, description: People whose details changed.}

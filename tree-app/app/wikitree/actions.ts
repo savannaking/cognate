@@ -21,7 +21,7 @@ export async function refreshAll(): Promise<FormState> {
   return ask("/wikitree/refresh");
 }
 
-/** One person and four generations of their ancestors. */
+/** One person and all their ancestors. */
 export async function fetchPerson(_: FormState, f: FormData): Promise<FormState> {
   return ask(`/people/${encodeURIComponent(String(f.get("id") ?? ""))}/wikitree`);
 }
