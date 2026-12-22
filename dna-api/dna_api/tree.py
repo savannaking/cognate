@@ -16,6 +16,7 @@ the caller (see catalog.py).
 """
 import json
 import subprocess
+from contextvars import ContextVar
 from typing import NamedTuple, Protocol
 
 from .config import Settings
@@ -642,6 +643,26 @@ FROM dna.person_merges m
 WHERE {wikitree_id} = '' OR {wikitree_id} IN (m.duplicate, m.survivor)
 """
 
+# ---- undo (db/changes/0015_undo.sql) --------------------------------------------------------
+
+# Changes made in the app, newest first. One that came to nothing (someone added for a form that
+# then failed, and taken out again) has no rows.
+CHANGES_SQL = """
+SELECT coalesce(jsonb_agg(to_jsonb(x) - 'seq' ORDER BY x.seq DESC), '[]'::jsonb)::text
+FROM (SELECT c.seq, c.change_id, c.label, c.made_at, u.made_at AS undone_at
+      FROM dna.changes c LEFT JOIN dna.changes u ON u.undoes = c.change_id
+      WHERE c.undoes IS NULL AND EXISTS (SELECT 1 FROM dna.change_rows r WHERE r.change_id = c.change_id)
+      ORDER BY c.seq DESC LIMIT {limit}::int) x
+"""
+
+UNDO_CHANGE_SQL = "SELECT dna.undo_change({change_id}::uuid, {again} <> '')::text"
+
+# The change being made, as (id, label): the app sets it for the length of a request, and what the
+# request's statements do is then recorded under it.
+CHANGE: ContextVar[tuple[str, str] | None] = ContextVar("change", default=None)
+NAME_CHANGE_SQL = ("SELECT set_config('cognate.change', {change_id}, false) AS a, "
+                   "set_config('cognate.change_label', {label}, false) AS b")
+
 
 # ---- fetching from WikiTree (db/changes/0012_wikitree_fetch.sql; the worker is sync.py) --------
 
@@ -674,23 +695,14 @@ UPDATE wikitree.fetch_jobs SET state = 'queued', not_before = now(), attempts = 
 WHERE state = 'running' RETURNING job_id
 """
 
-# When everyone was last fetched; before the first time, when the first person was.
-_LAST_REFRESH = """coalesce(
-    (SELECT max(finished_at) FROM wikitree.fetch_jobs WHERE kind = 'refresh' AND finished_at IS NOT NULL),
-    (SELECT min(finished_at) FROM wikitree.fetch_jobs WHERE state = 'done'))"""
-
-# Stand-ins nobody has asked WikiTree about yet; and once a day, everyone. Old finished jobs go.
-QUEUE_DUE_FETCHES_SQL = f"""
-WITH due AS (SELECT EXISTS (SELECT 1 FROM wikitree.person)
-                    AND coalesce({_LAST_REFRESH} < now() - interval '24 hours', true)
-                    AND NOT EXISTS (SELECT 1 FROM wikitree.fetch_jobs
-                                    WHERE kind = 'refresh' AND state IN ('queued', 'running')) AS yes),
-standins AS ({_QUEUE_STANDINS.format(which=f"((SELECT yes FROM due) OR {_NEVER_TRIED})")}),
-everyone AS (INSERT INTO wikitree.fetch_jobs (kind, reason)
-  SELECT 'refresh', 'daily' FROM due WHERE yes ON CONFLICT DO NOTHING RETURNING job_id),
-old AS (DELETE FROM wikitree.fetch_jobs j WHERE (SELECT yes FROM due) AND j.state = 'done'
-  AND j.finished_at < now() - interval '90 days' RETURNING job_id)
-SELECT (SELECT count(*) FROM standins) + (SELECT count(*) FROM everyone)
+# Stand-ins nobody has asked WikiTree about yet. Old finished jobs go.
+QUEUE_NEW_STANDINS_SQL = f"""
+WITH standins AS ({_QUEUE_STANDINS.format(which=_NEVER_TRIED)}),
+old AS (DELETE FROM wikitree.fetch_jobs j WHERE j.state = 'done'
+  AND j.finished_at < now() - interval '90 days'
+  AND EXISTS (SELECT 1 FROM wikitree.fetch_jobs n WHERE n.kind = j.kind AND n.state = 'done' AND n.job_id > j.job_id)
+  RETURNING job_id)
+SELECT count(*) FROM standins
 """
 
 # People who were just added come before a refresh of everyone.
@@ -724,9 +736,16 @@ SET father_id = coalesce(({moved}::jsonb->>x.father_id::text)::int, x.father_id)
 WHERE {moved}::jsonb ? x.father_id::text OR {moved}::jsonb ? x.mother_id::text RETURNING id
 """
 
-WIKITREE_IDS_SQL = """
-SELECT id FROM wikitree.person
-WHERE {before} = '' OR fetched_at IS NULL OR fetched_at < nullif({before}, '')::timestamptz ORDER BY id
+# Everyone from WikiTree, or one person and those above them; only those last fetched before a moment.
+_NOT_SINCE = "({before} = '' OR x.fetched_at IS NULL OR x.fetched_at < nullif({before}, '')::timestamptz)"
+WIKITREE_IDS_SQL = f"SELECT x.id FROM wikitree.person x WHERE {_NOT_SINCE} ORDER BY x.id"
+LINE_IDS_SQL = f"""
+WITH RECURSIVE up(id) AS (
+  SELECT {{person}}::int
+  UNION
+  SELECT q.id FROM up JOIN wikitree.person x ON x.id = up.id
+  CROSS JOIN LATERAL (VALUES (x.father_id), (x.mother_id)) q(id) WHERE q.id IS NOT NULL)
+SELECT x.id FROM up JOIN wikitree.person x ON x.id = up.id WHERE {_NOT_SINCE} ORDER BY x.id
 """
 
 # Parents WikiTree has who aren't here yet: of anyone here, or of one person and everyone above them.
@@ -753,13 +772,11 @@ SELECT id FROM up WHERE NOT ({_HERE.format("up.id")}) ORDER BY id
 LIVING_IDS_SQL = "SELECT wt_id FROM wikitree.tree_private WHERE wt_id IS NOT NULL ORDER BY wt_id"
 
 # How the fetching stands: counts, the refresh of everyone (the open one, else the latest),
-# when the next is due, and people being fetched or whose last fetch failed.
-FETCH_STATUS_SQL = f"""
+# and people being fetched or whose last fetch failed.
+FETCH_STATUS_SQL = """
 SELECT jsonb_build_object(
   'people', (SELECT count(*) FROM wikitree.person),
   'refreshed_at', (SELECT max(finished_at) FROM wikitree.fetch_jobs WHERE kind = 'refresh' AND state = 'done'),
-  'next_refresh', CASE WHEN EXISTS (SELECT 1 FROM wikitree.person)
-                       THEN greatest({_LAST_REFRESH} + interval '24 hours', now()) END,
   'refresh', (SELECT to_jsonb(j) FROM wikitree.fetch_jobs j WHERE j.kind = 'refresh'
               ORDER BY j.job_id DESC LIMIT 1),
   'fetches', (SELECT coalesce(jsonb_agg(to_jsonb(j) ORDER BY j.job_id DESC), '[]'::jsonb) FROM (
@@ -931,6 +948,12 @@ class Tree(Protocol):
         """Past merges, newest first; only those involving wikitree_id if given."""
 
 
+    def changes(self, limit: int = 100) -> list[dict]:
+        """Changes made in the app, newest first, as CHANGES_SQL."""
+
+    def undo_change(self, change_id: str, again: bool = False) -> dict:
+        """Undo a change, or do an undone one again: the answer of dna.undo_change."""
+
     def add_fetch_job(self, wikitree_id: str | None, reason: str) -> dict:
         """Queue a fetch from WikiTree of a person's ancestors, or (None) of everyone; one
         already waiting is brought forward. The job (a row of wikitree.fetch_jobs)."""
@@ -938,8 +961,8 @@ class Tree(Protocol):
     def requeue_fetch_jobs(self) -> None:
         """Put jobs that were cut off while running back in the queue."""
 
-    def queue_due_fetches(self) -> None:
-        """Queue what is due: stand-ins not asked about yet, and once a day everyone."""
+    def queue_new_standins(self) -> None:
+        """Queue the stand-ins WikiTree hasn't been asked about yet."""
 
     def next_fetch_job(self, only_people: bool = False) -> dict | None:
         """Take the next job that is due (it is now running); None if there is none.
@@ -953,9 +976,9 @@ class Tree(Protocol):
     def save_profiles(self, profiles: list[dict], moved: dict, asked: dict) -> dict:
         """Save profiles from WikiTree (wikitree.save_people): {added, changed, new_parents}."""
 
-    def wikitree_ids(self, before: str = "") -> list[int]:
-        """The numeric WikiTree ID of everyone in wikitree.person, or only of those last fetched
-        before a moment."""
+    def wikitree_ids(self, before: str = "", person: int | None = None) -> list[int]:
+        """The numeric WikiTree ID of everyone in wikitree.person, or of this person and their
+        ancestors there; `before`: only of those last fetched before that moment."""
 
     def living_ids(self) -> list[int]:
         """The numeric WikiTree ID of every private person who came from there."""
@@ -1196,6 +1219,12 @@ class _Base:
         return json.loads(rows[0][0]) if rows else []
 
 
+    def changes(self, limit=100):
+        return json.loads(self._rows(CHANGES_SQL, {"limit": str(limit)})[0][0])
+
+    def undo_change(self, change_id, again=False):
+        return json.loads(self._rows(UNDO_CHANGE_SQL, {"change_id": change_id, "again": "yes" if again else ""})[0][0])
+
     def add_fetch_job(self, wikitree_id, reason):
         params = {"wikitree_id": wikitree_id or "", "reason": reason}
         rows = self._rows(ADD_FETCH_JOB_SQL, params) or self._rows(ADD_FETCH_JOB_SQL, params)
@@ -1204,8 +1233,8 @@ class _Base:
     def requeue_fetch_jobs(self):
         self._rows(REQUEUE_FETCH_JOBS_SQL, {})
 
-    def queue_due_fetches(self):
-        self._rows(QUEUE_DUE_FETCHES_SQL, {})
+    def queue_new_standins(self):
+        self._rows(QUEUE_NEW_STANDINS_SQL, {})
 
     def next_fetch_job(self, only_people=False):
         rows = self._rows(NEXT_FETCH_JOB_SQL, {"only_people": "yes" if only_people else ""})
@@ -1225,8 +1254,10 @@ class _Base:
             self._rows(RELINK_PARENTS_SQL, {"moved": json.dumps(moved)})
         return json.loads(rows[0][0])
 
-    def wikitree_ids(self, before=""):
-        return [int(r[0]) for r in self._rows(WIKITREE_IDS_SQL, {"before": before})]
+    def wikitree_ids(self, before="", person=None):
+        rows = (self._rows(WIKITREE_IDS_SQL, {"before": before}) if person is None
+                else self._rows(LINE_IDS_SQL, {"before": before, "person": str(person)}))
+        return [int(r[0]) for r in rows]
 
     def living_ids(self):
         return [int(r[0]) for r in self._rows(LIVING_IDS_SQL, {})]
@@ -1270,7 +1301,13 @@ class DockerPsqlTree(_Base):
         # stdin, not with -v on the command line: a long value (every kit pair, for
         # triangulation) overflows Windows' 32k command-line limit (WinError 206).
         sets = "".join(self._set_line(k, v) for k, v in params.items())
-        out = self._run(self.cmd, sets + sql.format(**{k: f":'{k}'" for k in params}))
+        name = ""
+        if change := CHANGE.get():
+            named = {"change_id": change[0], "label": change[1]}
+            # \\gset takes the answer, so that it isn't among the rows
+            name = ("".join(self._set_line(f"named_{k}", v) for k, v in named.items())
+                    + NAME_CHANGE_SQL.format(**{k: f":'named_{k}'" for k in named}) + " \\gset named_\n")
+        out = self._run(self.cmd, name + sets + sql.format(**{k: f":'{k}'" for k in params}))
         return [line.split("\t") for line in out.splitlines() if line]
 
     def script(self, sql):
@@ -1290,6 +1327,8 @@ class PsycopgTree(_Base):
 
     def _rows(self, sql, params):
         with self._connect() as c:
+            if change := CHANGE.get():
+                c.execute(NAME_CHANGE_SQL.format(change_id="%s", label="%s"), change)
             cur = c.execute(sql.format(**{k: f"%({k})s" for k in params}), params)
             return [[str(x) for x in r] for r in cur.fetchall()]
 

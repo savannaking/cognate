@@ -456,6 +456,19 @@ class FakeTree:
         return [m for m in reversed(getattr(self, "merge_log", []))
                 if not wikitree_id or wikitree_id in (m["duplicate"], m["survivor"])]
 
+    # undo: what it does to the rows is in test_undo_sql.py
+    change_log = ()
+    undo_answer = {"unknown": True}
+
+    def changes(self, limit=100):
+        self._check()
+        return list(self.change_log)[:limit]
+
+    def undo_change(self, change_id, again=False):
+        self._check()
+        self.undone = (change_id, again)
+        return dict(self.undo_answer)
+
     # ---- fetches from WikiTree: only the queue; the rest is in test_wikitree_sql.py ----
 
     def add_fetch_job(self, wikitree_id, reason):
@@ -466,7 +479,7 @@ class FakeTree:
         return self.jobs[-1]
 
     def fetch_status(self):
-        return {"people": len(DB), "refreshed_at": None, "next_refresh": None, "refresh": None,
+        return {"people": len(DB), "refreshed_at": None, "refresh": None,
                 "fetches": getattr(self, "jobs", [])}
 
     def person_fetch(self, wikitree_id):

@@ -76,7 +76,7 @@ export default async function EditPerson({ params }: { params: Params }) {
       <h2>Delete</h2>
       <ActionForm action={deletePrivate} submit="Delete this person">
         <input type="hidden" name="id" value={p.wikitree_id} />
-        <p className="help">Only possible once no children, kits or other records point at them.</p>
+        <p className="help">Only possible once no children, kits or other records point at them. You can undo it.</p>
       </ActionForm>
     </>
   );

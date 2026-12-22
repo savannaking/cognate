@@ -8,6 +8,8 @@ import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import type { FormState } from "@/components/ActionForm";
 import { api, ApiError, getPerson, yes, type Person } from "@/lib/api";
+import { change } from "@/lib/change";
+import { displayName } from "@/lib/people";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").replace(/\r\n/g, "\n").trim();
 const fail = (e: unknown): FormState => {
@@ -109,28 +111,44 @@ async function parentById(id: string, role: Role, added: string[]): Promise<stri
   return made;
 }
 
-/** Takes out the people a failed submission had already added, children before their parents. */
-async function undo(added: string[]) {
-  for (const id of added.reverse()) {
-    await api(`/tree-private/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
-  }
+/** A change that may add people on the way (see readParent). If it fails they are taken out
+ *  again, children before their parents, so that nothing of it is left to undo. */
+function changeAdding<T>(label: string, work: (added: string[]) => Promise<T>): Promise<T> {
+  return change(label, async () => {
+    const added: string[] = [];
+    try {
+      return await work(added);
+    } catch (e) {
+      for (const id of added.reverse()) {
+        await api(`/tree-private/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
+      }
+      throw e;
+    }
+  });
+}
+
+/** What to call someone in the list of changes. */
+async function nameOf(id: string): Promise<string> {
+  const p = await getPerson(id);
+  return p && (p.given_names || p.last_name_birth) ? displayName(p) : id;
 }
 
 export async function addPerson(_: FormState, f: FormData): Promise<FormState> {
-  const added: string[] = [];
   let id: string;
   try {
-    const father = await readParent(f, "father", added);
-    const mother = await readParent(f, "mother", added);
-    id = await addPrivate({
-      wikitree_id: cleanId(text(f, "wikitree_id")), given_names: text(f, "given_names"),
-      last_name_birth: text(f, "last_name_birth"), suffix: text(f, "suffix"),
-      sex: text(f, "sex"), birth_year: text(f, "birth_year"),
-      is_living: f.get("is_living") ? "true" : "false",
-      father, mother, notes: text(f, "notes"),
+    const name = [text(f, "given_names"), text(f, "last_name_birth")].filter(Boolean).join(" ");
+    id = await changeAdding(`Added ${name || cleanId(text(f, "wikitree_id")) || "someone"}`, async (added) => {
+      const father = await readParent(f, "father", added);
+      const mother = await readParent(f, "mother", added);
+      return addPrivate({
+        wikitree_id: cleanId(text(f, "wikitree_id")), given_names: text(f, "given_names"),
+        last_name_birth: text(f, "last_name_birth"), suffix: text(f, "suffix"),
+        sex: text(f, "sex"), birth_year: text(f, "birth_year"),
+        is_living: f.get("is_living") ? "true" : "false",
+        father, mother, notes: text(f, "notes"),
+      });
     });
   } catch (e) {
-    await undo(added);
     return fail(e);
   }
   revalidatePath("/", "layout");
@@ -143,13 +161,13 @@ export async function addParent(_: FormState, f: FormData): Promise<FormState> {
   const child = text(f, "child");
   const role = text(f, "role");
   if (role !== "father" && role !== "mother") return { error: { title: "Which parent?", message: "Open this page from the child's profile." } };
-  const added: string[] = [];
   try {
-    const parent = await readParent(f, role, added);
-    if (!parent) return { error: { title: `No ${role} given`, message: "Choose whether they are living first." } };
-    await setParent(child, role, parent);
+    await changeAdding(`Added the ${role} of ${await nameOf(child)}`, async (added) => {
+      const parent = await readParent(f, role, added);
+      if (!parent) throw new ApiError(400, `No ${role} given`, "Choose whether they are living first.");
+      await setParent(child, role, parent);
+    });
   } catch (e) {
-    await undo(added);
     return fail(e);
   }
   revalidatePath("/", "layout");
@@ -159,15 +177,15 @@ export async function addParent(_: FormState, f: FormData): Promise<FormState> {
 /** The parents of someone from WikiTree, whose details can't be changed here. */
 export async function updateParents(_: FormState, f: FormData): Promise<FormState> {
   const id = text(f, "id");
-  const added: string[] = [];
   try {
-    const p = await getPerson(id);
-    if (!p) return { error: { title: "Person not found", message: `No person ${id}.` } };
-    const father = await readParent(f, "father", added);
-    const mother = await readParent(f, "mother", added);
-    await overrideParents(p, { father, mother });
+    await changeAdding(`Changed the parents of ${await nameOf(id)}`, async (added) => {
+      const p = await getPerson(id);
+      if (!p) throw new ApiError(404, "Person not found", `No person ${id}.`);
+      const father = await readParent(f, "father", added);
+      const mother = await readParent(f, "mother", added);
+      await overrideParents(p, { father, mother });
+    });
   } catch (e) {
-    await undo(added);
     return fail(e);
   }
   revalidatePath("/", "layout");
@@ -179,29 +197,29 @@ const DETAILS = ["given_names", "last_name_birth", "suffix", "sex", "birth_year"
 /** A private person's details and parents, from the Edit details screen. */
 export async function updatePrivate(_: FormState, f: FormData): Promise<FormState> {
   const id = text(f, "id");
-  const added: string[] = [];
   try {
-    const p = await getPerson(id);
-    if (!p) return { error: { title: "Person not found", message: `No person ${id}.` } };
-    const old: Record<string, string> = {
-      given_names: p.given_names, last_name_birth: p.last_name_birth, suffix: p.suffix,
-      sex: p.sex, birth_year: p.birth_date, notes: p.notes,
-    };
-    const query: Record<string, string> = { is_living: f.get("is_living") ? "true" : "false" };
-    const clear: string[] = [];
-    for (const k of DETAILS) {
-      const v = text(f, k);
-      if (v) query[k] = v;
-      else if (old[k]) clear.push(k);
-    }
-    for (const role of ["father", "mother"] as const) {
-      const parent = await readParent(f, role, added);
-      if (parent) query[role] = parent;
-      else if (p[role]) clear.push(role);
-    }
-    await api(`/tree-private/${encodeURIComponent(p.wikitree_id)}`, { method: "PATCH", query: { ...query, clear: clear.join(",") } });
+    await changeAdding(`Edited ${await nameOf(id)}`, async (added) => {
+      const p = await getPerson(id);
+      if (!p) throw new ApiError(404, "Person not found", `No person ${id}.`);
+      const old: Record<string, string> = {
+        given_names: p.given_names, last_name_birth: p.last_name_birth, suffix: p.suffix,
+        sex: p.sex, birth_year: p.birth_date, notes: p.notes,
+      };
+      const query: Record<string, string> = { is_living: f.get("is_living") ? "true" : "false" };
+      const clear: string[] = [];
+      for (const k of DETAILS) {
+        const v = text(f, k);
+        if (v) query[k] = v;
+        else if (old[k]) clear.push(k);
+      }
+      for (const role of ["father", "mother"] as const) {
+        const parent = await readParent(f, role, added);
+        if (parent) query[role] = parent;
+        else if (p[role]) clear.push(role);
+      }
+      await api(`/tree-private/${encodeURIComponent(p.wikitree_id)}`, { method: "PATCH", query: { ...query, clear: clear.join(",") } });
+    });
   } catch (e) {
-    await undo(added);
     return fail(e);
   }
   revalidatePath("/", "layout");
@@ -211,7 +229,8 @@ export async function updatePrivate(_: FormState, f: FormData): Promise<FormStat
 export async function renamePrivate(_: FormState, f: FormData): Promise<FormState> {
   const id = text(f, "id"), newId = text(f, "new_id");
   try {
-    await api(`/tree-private/${encodeURIComponent(id)}/rename`, { method: "POST", query: { new_id: newId } });
+    await change(`Changed the ID of ${await nameOf(id)} to ${newId}`,
+      () => api(`/tree-private/${encodeURIComponent(id)}/rename`, { method: "POST", query: { new_id: newId } }));
   } catch (e) {
     return fail(e);
   }
@@ -222,7 +241,8 @@ export async function renamePrivate(_: FormState, f: FormData): Promise<FormStat
 export async function deletePrivate(_: FormState, f: FormData): Promise<FormState> {
   const id = text(f, "id");
   try {
-    await api(`/tree-private/${encodeURIComponent(id)}`, { method: "DELETE" });
+    await change(`Deleted ${await nameOf(id)}`,
+      () => api(`/tree-private/${encodeURIComponent(id)}`, { method: "DELETE" }));
   } catch (e) {
     return fail(e);
   }
@@ -238,13 +258,14 @@ export async function tagPerson(_: FormState, f: FormData): Promise<FormState> {
   try {
     const before = splitTags(text(f, "old_tags")), after = splitTags(text(f, "tags"));
     const lower = (xs: string[]) => xs.map((x) => x.toLowerCase());
-    await api(`/people/${encodeURIComponent(id)}/tags`, {
-      method: "PATCH",
-      query: {
-        add_tags: after.filter((t) => !lower(before).includes(t.toLowerCase())).join(";"),
-        remove_tags: before.filter((t) => !lower(after).includes(t.toLowerCase())).join(";"),
-      },
-    });
+    await change(`Changed the tags of ${await nameOf(id)}`, () =>
+      api(`/people/${encodeURIComponent(id)}/tags`, {
+        method: "PATCH",
+        query: {
+          add_tags: after.filter((t) => !lower(before).includes(t.toLowerCase())).join(";"),
+          remove_tags: before.filter((t) => !lower(after).includes(t.toLowerCase())).join(";"),
+        },
+      }));
   } catch (e) {
     return fail(e);
   }

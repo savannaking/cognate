@@ -12,7 +12,6 @@ export default async function WikiTree({ searchParams }: { searchParams: Promise
   const { problem } = await searchParams;
   const s = await api<WikiTreeStatus>("/wikitree");
   const people = await getPeople(s.fetches.map((f) => f.wikitree_id ?? ""));
-  const busy = s.refresh?.state === "queued" || s.refresh?.state === "running";
 
   return (
     <>
@@ -20,8 +19,8 @@ export default async function WikiTree({ searchParams }: { searchParams: Promise
       <p>
         When you add someone who has died by their WikiTree ID, they and all their ancestors
         there are copied here in the background, which can take several minutes for a long
-        pedigree. Everyone copied is refreshed once a day, or
-        when you next open this if a day was missed. Make changes about them on WikiTree.
+        pedigree. Make changes about them on WikiTree, then
+        refresh: here for everyone, or on someone&apos;s profile for them and their ancestors.
       </p>
 
       <section className="panel">
@@ -29,9 +28,6 @@ export default async function WikiTree({ searchParams }: { searchParams: Promise
           <div className="stat"><dt>People from WikiTree</dt><dd>{s.people.toLocaleString()}</dd></div>
           <div className="stat"><dt>Last refreshed</dt>
             <dd>{formatMoment(s.refreshed_at) || <span className="muted">not yet</span>}</dd></div>
-          {s.on && !busy && s.next_refresh && (
-            <div className="stat"><dt>Next refresh</dt><dd>{formatMoment(s.next_refresh)}</dd></div>
-          )}
         </dl>
         <FetchNote job={s.refresh} who="everyone" />
         {s.refresh?.state === "done" && (
@@ -40,7 +36,7 @@ export default async function WikiTree({ searchParams }: { searchParams: Promise
           </p>
         )}
         {s.on
-          ? <ActionForm action={refreshAll} submit={s.refresh?.state === "running" ? null : "Refresh everyone now"} busyLabel="Asking…"><></></ActionForm>
+          ? <ActionForm action={refreshAll} submit={s.refresh?.state === "running" ? null : "Refresh from WikiTree"} busyLabel="Asking…"><></></ActionForm>
           : <p className="help">Fetching from WikiTree is turned off (DNA_API_WIKITREE_URL is empty).</p>}
       </section>
 

@@ -23,6 +23,11 @@ function url(path: string, query?: Query) {
   return u;
 }
 
+// Headers for the change being made (lib/change.ts, which only the server can load; parts of this
+// file are used in the browser too).
+let extraHeaders: () => Record<string, string> | undefined = () => undefined;
+export const sendWith = (headers: typeof extraHeaders) => { extraHeaders = headers; };
+
 export async function api<T>(
   path: string,
   opts: { method?: string; query?: Query; body?: string; contentType?: string } = {},
@@ -31,7 +36,7 @@ export async function api<T>(
   try {
     res = await fetch(url(path, opts.query), {
       method: opts.method ?? "GET",
-      headers: { accept: "application/json", ...(opts.contentType ? { "content-type": opts.contentType } : {}) },
+      headers: { accept: "application/json", ...extraHeaders(), ...(opts.contentType ? { "content-type": opts.contentType } : {}) },
       body: opts.body,
       cache: "no-store",
     });
@@ -132,6 +137,14 @@ export function searchPeople(q: SearchQuery) {
   return api<Summary[]>("/people/search", { query: { ...q } });
 }
 
+/** Something changed in the app (listChanges); undone_at says it doesn't stand any more. */
+export interface Change {
+  change_id: string;
+  label: string;
+  made_at: string;
+  undone_at: string | null;
+}
+
 /** One fetch from WikiTree (dna-api's FetchJob). */
 export interface FetchJob {
   kind: "ancestors" | "refresh";
@@ -152,7 +165,6 @@ export interface WikiTreeStatus {
   on: boolean;
   people: number;
   refreshed_at: string | null;
-  next_refresh: string | null;
   refresh: FetchJob | null;
   fetches: FetchJob[];
   signed_in: string | null;

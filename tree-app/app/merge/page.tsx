@@ -135,8 +135,7 @@ function Comparison({ pv, people }: { pv: Preview; people: Map<string, Summary> 
         )}
         {!pv.blocked && (
           <p className="help">
-            Every row the merge changes or deletes is kept as it was, in the merge record
-            (dna.person_merges), so it can be put back by hand.
+            If it turns out to be a mistake, a merge can be undone from <Link href="/changes">Recent changes</Link>.
           </p>
         )}
       </ActionForm>
@@ -195,7 +194,7 @@ async function Done({ id, survivor }: { id: string; survivor: string }) {
       ) : <p>Merge {id} is done.</p>}
       <ul>
         <li>If {survivor} has a reconstruction, run it again from <Link href={`/person/${encodeURIComponent(survivor)}`}>their profile</Link>: the tree changed.</li>
-        <li>The rows the merge changed are kept in dna.person_merges (merge {id}).</li>
+        <li>If this was a mistake, undo it from <Link href="/changes">Recent changes</Link>.</li>
       </ul>
       <p><Link href="/merge">Merge another pair</Link></p>
     </>

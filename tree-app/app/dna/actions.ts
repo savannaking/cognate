@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ActionForm";
 import { api, ApiError } from "@/lib/api";
+import { change } from "@/lib/change";
 import { SITE_FIELDS, type KitDetail } from "@/lib/kits";
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").replace(/\r\n/g, "\n").trim();
@@ -16,7 +17,8 @@ export async function addKit(_: FormState, f: FormData): Promise<FormState> {
     const site = text(f, "site");
     const query: Record<string, string> = { site };
     for (const k of fields(site)) query[k] = text(f, k);
-    const [row] = await api<KitDetail[]>("/kits", { method: "POST", query });
+    const [row] = await change(`Added a DNA test for ${query.wikitree_id || "someone"}`,
+      () => api<KitDetail[]>("/kits", { method: "POST", query }));
     ref = row.ged_id || row.kit_id;
   } catch (e) {
     if (e instanceof ApiError) return { error: { title: e.title, message: e.message } };
@@ -39,7 +41,8 @@ export async function updateKit(_: FormState, f: FormData): Promise<FormState> {
       else if (!v && old[k] && k !== "wikitree_id" && k !== "ged_id") clear.push(k);
     }
     query.clear = clear.join(",");
-    const [row] = await api<KitDetail[]>(`/kits/${kit}`, { method: "PATCH", query });
+    const [row] = await change(`Edited DNA test ${kit}`,
+      () => api<KitDetail[]>(`/kits/${kit}`, { method: "PATCH", query }));
     ref = row.ged_id || row.kit_id;
   } catch (e) {
     if (e instanceof ApiError) return { error: { title: e.title, message: e.message } };

@@ -269,7 +269,7 @@ def test_a_stand_in_under_an_id_that_was_merged_or_miscapitalised(db, wt):
 def test_offline_then_back(db, wt):
     wt.down = True
     s = Sync(db, wt)
-    db.queue_due_fetches()                      # finds the stand-in by itself
+    db.queue_new_standins()                      # finds the stand-in by itself
     assert s.work() and not s.work()            # and then waits
     [j] = db.fetch_status()["fetches"]
     assert (j["state"], j["attempts"]) == ("queued", 1) and "offline" in j["message"]
@@ -277,28 +277,33 @@ def test_offline_then_back(db, wt):
         db.conn.execute("UPDATE fetch_jobs SET not_before = now()")
         assert s.work()
     assert db.fetch_status()["fetches"][0]["state"] == "failed"
-    db.queue_due_fetches()
+    db.queue_new_standins()
     assert not s.work()                         # not over and over
     wt.down = False
     refresh(s)                                  # the button tries them again too
     assert not db.person("Sample-10")["private"]
 
 
-def test_once_a_day(db, fetched, wt):
-    def due():
-        db.queue_due_fetches()
-        return db.one("SELECT count(*) FROM fetch_jobs WHERE kind = 'refresh' AND state = 'queued'")[0]
+def test_nothing_is_refreshed_unless_asked(db, fetched, wt):
+    db.conn.execute("UPDATE fetch_jobs SET finished_at = finished_at - interval '40 days'")
+    db.conn.execute("UPDATE person SET fetched_at = fetched_at - interval '40 days'")
+    db.queue_new_standins()
+    assert not fetched.work()
 
-    def days_pass(n):
-        db.conn.execute("UPDATE fetch_jobs SET finished_at = finished_at - %s * interval '1 day'", (n,))
-    assert due() == 0                           # only just fetched
-    days_pass(5)                                # the computer was off
-    assert due() == 1 and due() == 1            # one refresh, not five
-    while fetched.work():
-        pass
-    assert due() == 0
-    days_pass(1.01)
-    assert due() == 1
+
+def test_refreshing_one_person_takes_their_ancestors(db, fetched, wt):
+    db.conn.execute("UPDATE person SET fetched_at = fetched_at - interval '1 day'")
+    wt.p[14]["given_names"] = "Changed"
+    wt.p[12]["given_names"] = "Not on this line"
+    wt.p[14]["father_id"] = 15
+    wt.p[15] = dict(wt.p[14], id=15, wikitree_id="Sample-15", father_id=None)
+    wt.calls = []
+    fetched.ask("Sample-11")
+    fetched.work()
+    assert wt.calls == ["Sample-11", [13, 14], [15]]
+    assert db.person("Sample-14")["given_names"] == "Changed" and db.person("Sample-12")["given_names"] == "P12"
+    assert db.one("SELECT state, total, done, added, changed FROM fetch_jobs ORDER BY job_id DESC LIMIT 1") == \
+        ("done", 4, 4, 1, 1)
 
 
 def test_cut_off_by_closing_the_app(db, wt):

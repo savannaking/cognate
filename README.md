@@ -47,15 +47,16 @@ deletes your tree.
 Add someone who has died by their WikiTree ID, usually as a parent, and their public profile and
 all their ancestors on WikiTree are copied here in the background, a generation at a time. For a
 long pedigree that takes several minutes; closed halfway, it goes on when cognate is next open.
-Everyone copied is refreshed once a day, and lines that have grown on WikiTree are followed (after a day off, when cognate is next open), and the WikiTree page and each profile have a
-button to do it now. Biographies stay on WikiTree. Only the IDs being asked for, and the app's
+After that they are fetched again only when you ask: **Refresh from WikiTree** on the start page and
+the WikiTree page does everyone, and Refresh on a profile does that person and their ancestors. Lines
+that have grown on WikiTree are followed. Biographies stay on WikiTree. Only the IDs being asked for, and the app's
 name, are sent to WikiTree: nothing about your private people or your DNA.
 
 If you have a WikiTree account you can also **sign in** (on WikiTree's own page: cognate never sees
 the password). It then gets you, the living relatives whose profiles have you on their Trusted List,
 and everyone above them. Living people are kept as private people, on this computer only, and what
 you entered about them yourself is never changed. People you had already entered are recognised
-rather than added again. The login lasts until cognate is closed; the daily refresh of people who
+rather than added again. The login lasts until cognate is closed; refreshing people who
 have died doesn't need it.
 
 ## What isn't here yet

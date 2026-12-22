@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { FormState } from "@/components/ActionForm";
 import { api, ApiError } from "@/lib/api";
+import { change } from "@/lib/change";
 
 interface Merged { merge_id: number; survivor: string }
 
@@ -25,10 +26,10 @@ export async function mergePeople(_: FormState, f: FormData): Promise<FormState>
   }
   let done: Merged;
   try {
-    done = await api<Merged>("/merge", {
+    done = await change(`Merged ${duplicate} into ${survivor}`, () => api<Merged>("/merge", {
       method: "POST",
       query: { duplicate, survivor, take: take.join(","), keep: keep.join(","), both: both.join(",") },
-    });
+    }));
   } catch (e) {
     if (e instanceof ApiError) return { error: { title: e.title, message: e.message } };
     throw e;

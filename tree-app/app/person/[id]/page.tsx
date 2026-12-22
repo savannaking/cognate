@@ -111,7 +111,7 @@ export default async function PersonPage({ params }: { params: Params }) {
             <div className="wikitree-line">
               {wt.fetched_at && <span className="muted small">Updated from WikiTree {formatMoment(wt.fetched_at)}</span>}
               {wt.on && !fetching && (
-                <ActionForm action={fetchPerson} submit={wt.fetched_at ? "Refresh" : "Get from WikiTree"} busyLabel="Asking…">
+                <ActionForm action={fetchPerson} submit={wt.fetched_at ? "Refresh from WikiTree" : "Get from WikiTree"} busyLabel="Asking…">
                   <input type="hidden" name="id" value={w} />
                 </ActionForm>
               )}

@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import ActionForm from "@/components/ActionForm";
 import ApiProblem from "@/components/ApiProblem";
+import FetchNote from "@/components/FetchNote";
 import PersonLink from "@/components/PersonLink";
-import { ApiError, searchPeople, WIKITREE_ID, type Summary } from "@/lib/api";
-import { formatDate } from "@/lib/dates";
+import { api, ApiError, searchPeople, WIKITREE_ID, type Summary, type WikiTreeStatus } from "@/lib/api";
+import { formatDate, formatTime } from "@/lib/dates";
 import { peopleCount } from "@/lib/people";
+import { refreshAll } from "./wikitree/actions";
 
 type SP = Promise<Record<string, string | undefined>>;
 
@@ -31,6 +34,9 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
     }
   }
   const count = results || error ? null : await peopleCount();
+
+  const wt = count?.wikitree ? await api<WikiTreeStatus>("/wikitree").catch(() => null) : null;
+  const refreshing = wt?.refresh?.state === "queued" || wt?.refresh?.state === "running";
 
   const empty = count !== null && count.wikitree + count.private === 0;
 
@@ -72,7 +78,19 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
       {count && !empty && (
         <p className="muted small">
           {`${count.wikitree.toLocaleString()} people from WikiTree and ${count.private.toLocaleString()} private.`}
+          {" "}<Link href="/changes">Recent changes</Link>
         </p>
+      )}
+      {wt?.on && (
+        <div className="wikitree-line">
+          <span className="muted small">
+            {wt.refreshed_at ? `Last refreshed from WikiTree ${formatTime(wt.refreshed_at)}` : "Not refreshed from WikiTree yet"}
+          </span>
+          {!refreshing && (
+            <ActionForm action={refreshAll} submit="Refresh from WikiTree" busyLabel="Asking…"><></></ActionForm>
+          )}
+          <FetchNote job={wt.refresh} who="everyone" />
+        </div>
       )}
       {error && <ApiProblem error={error} />}
 

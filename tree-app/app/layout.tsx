@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import BackButton from "@/components/BackButton";
+import LastChange from "@/components/LastChange";
 import ReloadButton from "@/components/ReloadButton";
+import { api, type Change } from "@/lib/api";
 import "./globals.css";
 
 // Every page shows live data from dna-api and the database: render on each request.
@@ -11,7 +13,9 @@ export const metadata: Metadata = {
   title: { default: "Cognate", template: "%s · Cognate" },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // without it the page still works, and says itself when dna-api is down
+  const [last] = await api<Change[]>("/changes", { query: { limit: 1 } }).catch(() => []);
   return (
     <html lang="en">
       <head>
@@ -37,6 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </form>
           </div>
         </header>
+        {last && <LastChange key={`${last.change_id} ${last.undone_at}`} change={last} />}
         <main>{children}</main>
       </body>
     </html>

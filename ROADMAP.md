@@ -3,7 +3,7 @@
 ## Before cognate is shared
 
 - [x] **WikiTree fetching.** People who have died, and their ancestors, come from the WikiTree
-  API and are refreshed daily. Someone signed in also gets the living relatives they can read there.
+  API, and are refreshed when you ask. Someone signed in also gets the living relatives they can read there.
 - [ ] **Ask WikiTree about keeping copies.** Their app policies
   (https://www.wikitree.com/wiki/Help:App_Policies) say external websites must not keep API data
   after the user's session. cognate is a program on someone's own computer, not a website, but it
@@ -13,8 +13,8 @@
 - [ ] **Lock down the local API.** dna-api has no login and answers any `Host` header, so a
   malicious web page could reach it through the browser. Check the host and require a secret
   that only the app knows. The app's own pages need the same check.
-- [ ] **Undo.** Deleting or merging a private person, or changing their parents, can't be taken
-  back from the app yet. (A merge does keep the rows it changed, in `dna.person_merges`.)
+- [x] **Undo.** Anything added, edited, merged or deleted can be undone for 90 days, right after it
+  or from Recent changes. Segment uploads can't be yet.
 
 ## Installer
 

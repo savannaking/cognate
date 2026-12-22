@@ -39,8 +39,8 @@ tags:
   - name: wikitree
     description: |
       Fetching from the WikiTree API, in the background. Someone who has died and is added under
-      their real WikiTree ID is fetched with all their ancestors there; everyone from
-      WikiTree is fetched again once a day. Nothing is ever sent to WikiTree but the IDs asked for.
+      their real WikiTree ID is fetched with all their ancestors there; they are fetched
+      again when somebody asks, one line at a time or all of them. Nothing is ever sent to WikiTree but the IDs asked for.
 
 paths:
   /kits/all:
@@ -1936,8 +1936,8 @@ paths:
         '200':
           description: |
             - people: how many WikiTree profiles are here.
-            - refreshed_at: when a refresh of all of them last finished; next_refresh: when the
-              next daily one is due.
+            - refreshed_at: when a refresh of all of them last finished. They are only refreshed when
+              asked.
             - refresh: the latest refresh of everyone (null before the first).
             - fetches: people whose ancestors are waiting or being fetched, and people entered by
               WikiTree ID whose profile could not be fetched (message says why).
@@ -1949,11 +1949,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [people, refreshed_at, next_refresh, refresh, fetches, 'on', signed_in, sign_in_url]
+                required: [people, refreshed_at, refresh, fetches, 'on', signed_in, sign_in_url]
                 properties:
                   people: {type: integer}
                   refreshed_at: {type: [string, 'null'], format: date-time}
-                  next_refresh: {type: [string, 'null'], format: date-time}
                   refresh:
                     oneOf:
                       - $ref: '#/components/schemas/FetchJob'
@@ -2060,7 +2059,7 @@ paths:
     post:
       tags: [wikitree]
       operationId: refreshWikiTree
-      summary: Fetch every WikiTree profile here again now, without waiting for the daily refresh.
+      summary: Fetch every WikiTree profile here again.
       description: |
         Queues the refresh and returns at once; wikiTreeStatus says how it is going. People
         entered by WikiTree ID whose profile isn't here yet are tried again too. If a refresh is
@@ -2118,8 +2117,9 @@ paths:
       summary: Fetch a person and all their ancestors from WikiTree now.
       description: |
         For someone from WikiTree, or someone who has died and was entered under their real
-        WikiTree ID. (Adding such a person queues this by itself.) The person is
-        fetched again, and those of their ancestors who aren't here yet. Returns at once; wikiTreeStatusOfPerson says
+        WikiTree ID. (Adding such a person queues this by itself.) The person and
+        their ancestors are fetched again, further back too if WikiTree now goes further. Returns at
+        once; wikiTreeStatusOfPerson says
         how it went.
       parameters:
         - $ref: '#/components/parameters/fetch_person'
@@ -2297,6 +2297,110 @@ paths:
                 type: string
         '400':
           $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /changes:
+    get:
+      tags: [tree]
+      operationId: listChanges
+      summary: List recent changes that can be undone, newest first.
+      description: |
+        Everything changed through addPrivatePerson, updatePrivatePerson, deletePrivatePerson,
+        renamePrivatePerson, mergePeople, setParentOverride, deleteParentOverride, addKit,
+        updateKit, deleteKit and tagPerson in the last 90 days. Requests sent with the same
+        `X-Change-Id` header (a UUID) are one change, called what `X-Change-Label`
+        (percent-encoded) says; a request without them is a change of its own. What is fetched
+        from WikiTree, segment imports and reconstructions are not in it.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: How many to list.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        '200':
+          description: The changes.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Change'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /changes/{change_id}/undo:
+    post:
+      tags: [tree]
+      operationId: undoChange
+      summary: Undo a change.
+      description: |
+        Puts every row the change touched back as it was. What else has happened to those rows
+        since is kept. Refused when the change has been built on (the same detail was changed
+        again, or a person it added has since been given a DNA test).
+      parameters:
+        - $ref: '#/components/parameters/ChangeId'
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeUndone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: No such change in the list (they are kept 90 days).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Refused, because of something entered since; nothing was changed. `detail` says why.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /changes/{change_id}/redo:
+    post:
+      tags: [tree]
+      operationId: redoChange
+      summary: Do an undone change again.
+      description: |
+        Refused, like undoChange, when something entered since is in the way.
+      parameters:
+        - $ref: '#/components/parameters/ChangeId'
+      responses:
+        '200':
+          description: Done.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeUndone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          description: No such change in the list (they are kept 90 days).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Refused, because of something entered since; nothing was changed. `detail` says why.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '503':
           $ref: '#/components/responses/TreeUnavailable'
 
@@ -2481,6 +2585,14 @@ paths:
 
 components:
   parameters:
+    ChangeId:
+      name: change_id
+      in: path
+      required: true
+      description: The change, from listChanges.
+      schema:
+        type: string
+        format: uuid
     fetch_person:
       name: wikitree_id
       in: path
@@ -2792,6 +2904,38 @@ components:
       example: Maternal
 
   schemas:
+    Change:
+      type: object
+      required: [change_id, label, made_at, undone_at]
+      properties:
+        change_id:
+          type: string
+          format: uuid
+        label:
+          type: string
+          example: Deleted Tess Tester
+        made_at:
+          type: string
+          format: date-time
+        undone_at:
+          type: [string, 'null']
+          format: date-time
+          description: When it was undone; null if it stands.
+    ChangeUndone:
+      type: object
+      required: [label, undone, people]
+      properties:
+        label:
+          type: string
+        undone:
+          type: boolean
+          description: True after undoChange, false after redoChange.
+        people:
+          type: array
+          description: The people concerned who are in the tree now, those put back first.
+          items:
+            type: string
+          example: [Tester-1]
     GedId:
       type: string
       description: |

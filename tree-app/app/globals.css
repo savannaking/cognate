@@ -359,3 +359,13 @@ ul.paint-blank { padding-left: 18px; font-size: 0.875rem; }
 .merge-conflict td, .merge-conflict th { background: var(--accent-soft); }
 .merge-choice { display: inline-flex; flex-direction: column; gap: 4px; white-space: nowrap; }
 .merge-choice label { display: inline-flex; gap: 4px; align-items: center; font-size: 0.875rem; }
+
+/* what was just done, with a way back */
+.last-change { max-width: 1120px; margin: 16px auto -24px; padding: 0 32px; }
+.last-change .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; background: var(--accent-soft);
+  border-radius: 8px; padding: 6px 8px 6px 14px; font-size: 0.9375rem; }
+.last-change .what { flex: 1; min-width: 160px; overflow-wrap: anywhere; }
+.last-change form, .undo-form { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.last-change .problem, .undo-form .problem { flex-basis: 100%; margin: 4px 0; }
+.last-change .actions, .undo-form .actions { margin: 0; }
+@media (max-width: 600px) { .last-change { padding: 0 16px; } }

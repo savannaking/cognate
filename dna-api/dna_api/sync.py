@@ -2,14 +2,12 @@
 
 - Someone who has died is added with a real WikiTree ID: they and all their
   ancestors on WikiTree are fetched, and the real profile takes the place of the stand-in.
-- Once a day everyone in the WikiTree tables is fetched again, and lines that WikiTree has
-  since taken further back are followed. What counts is a day since the
-  last time, not an hour of the clock, so a computer that was off, or an app that was closed,
-  catches up when it is next open.
+- Somebody asks for a refresh, of one person with their ancestors or of everyone in the WikiTree
+  tables: they are fetched again, and lines that WikiTree has since taken further back are followed.
+  Nothing is refreshed unless somebody asks.
 - Someone signs in to WikiTree: they, the living relatives whose profiles they can read there, and
   everyone above them are fetched. The living are kept as private people. The login is only in
-  memory, so after a restart the daily refresh does without it, and leaves the living as they are.
-- Any of these can be asked for from the app at any time.
+  memory, so after a restart a refresh does without it, and leaves the living as they are.
 
 What to do is a queue in the database (wikitree.fetch_jobs), worked through by one thread, so a
 fetch cut off by closing the app goes on next time. Ancestors are fetched by asking for the parents
@@ -26,7 +24,7 @@ from .wikitree_api import BATCH, NotOnWikiTree, WikiTreeApi, WikiTreeUnavailable
 
 log = logging.getLogger(__name__)
 
-RETRY_MINUTES = (1, 5, 15, 60, 180)     # then it counts as failed, until the next daily refresh
+RETRY_MINUTES = (1, 5, 15, 60, 180)     # then it counts as failed, until somebody asks again
 LOOK_EVERY = 60                         # seconds between looks at whether something is due
 
 
@@ -75,7 +73,7 @@ class Sync:
                 if fresh:
                     self.tree.requeue_fetch_jobs()       # cut off when the app last closed
                     fresh = False
-                self.tree.queue_due_fetches()
+                self.tree.queue_new_standins()
                 while not self._stop.is_set() and self.work():
                     pass
             except TreeUnavailable as e:
@@ -140,6 +138,8 @@ class Sync:
             raise NotOnWikiTree(f"WikiTree has {who['wikitree_id']} as living, so nothing was fetched.")
         self._save(progress, [who], asked={key: who["id"]})
         progress["done"] = max(progress["done"], 1)
+        if job["reason"] == "button":
+            self._again(job, progress, self.tree.wikitree_ids(job["requested_at"], who["id"]))
         self._climb(job, progress, who["id"])
         progress["total"] = progress["done"]
 
@@ -174,11 +174,15 @@ class Sync:
         if self.wikitree.member and self.wikitree.still_in():
             ids += self.tree.living_ids()
         progress["done"] = 0
-        progress["total"] = len(ids)
+        self._again(job, progress, ids)
+        self._climb(job, progress)
+        progress["total"] = progress["done"]
+
+    def _again(self, job: dict, progress: dict, ids: list[int]) -> None:
+        """Fetch people who are here already."""
+        progress["total"] = progress["done"] + len(ids)
         for i in range(0, len(ids), BATCH):
             self._between(job, progress)
             batch = ids[i:i + BATCH]
             self._save(progress, *self.wikitree.people(batch))
             progress["done"] += len(batch)
-        self._climb(job, progress)
-        progress["total"] = progress["done"]

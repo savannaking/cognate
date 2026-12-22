@@ -11,6 +11,7 @@ import csv
 import io
 import json
 import re
+import uuid
 
 import anyio
 
@@ -23,6 +24,7 @@ from . import reconstruct, relationships, sides, triangulate
 from .pedigree import pedigree_csv, walk
 from .segment_file import SegmentFileError, import_rows, read_upload, record_no_match
 from .catalog import CatalogCache
+from .changes import change_of
 from .config import Settings
 from .kit_edit import KitEditor, kit_detail_csv
 from .kits import KIT_RE, SEGMENT_SITES, KitRecord, kit_label, kit_ref, person_name, split_list, testers
@@ -32,7 +34,7 @@ from .matches import (matches_csv, merge_overlaps, paint, paint_csv, parse_chrom
 from .overrides import ParentOverrides, overrides_csv
 from .private import PARAMS, Invalid, PrivateTree, is_placeholder, people_csv
 from .sync import Sync
-from .tree import Tree, TreeUnavailable, make_tree
+from .tree import CHANGE, Tree, TreeUnavailable, make_tree
 from .wikitree_api import NotSignedIn, WikiTreeApi, WikiTreeUnavailable
 
 SPEC_PATH = Path(__file__).resolve().parent.parent / "openapi.yaml"
@@ -132,6 +134,15 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
         body = b"".join([chunk async for chunk in response.body_iterator]).decode("utf-8")
         rows = list(csv.DictReader(io.StringIO(body)))
         return JSONResponse(rows, status_code=response.status_code)
+
+    @app.middleware("http")
+    async def _name_the_change(request: Request, call_next):
+        """What this request changes is recorded in the database under this name (undo)."""
+        token = CHANGE.set(change_of(request.method, request.scope["path"], request.headers))
+        try:
+            return await call_next(request)
+        finally:
+            CHANGE.reset(token)
 
     @app.exception_handler(TreeUnavailable)
     async def _tree_down(_: Request, e: TreeUnavailable):
@@ -372,6 +383,31 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
                 for m in tree.merges((wikitree_id or "").strip())]
         return csv_response(reconstruct.csv_text(("merge_id", "merged_at", "duplicate", "survivor",
                                                   "summary"), rows))
+
+    # ---- undo -------------------------------------------------------------------------------
+
+    @app.get("/changes", operation_id="listChanges")
+    def list_changes(limit: Annotated[int, Query(ge=1, le=500)] = 100):
+        return tree.changes(limit)
+
+    def undo(change_id: uuid.UUID, again: bool) -> dict:
+        out = tree.undo_change(str(change_id), again)
+        if out.get("unknown"):
+            raise Problem(404, "Change not found", "That change isn't in the list of recent changes any more.")
+        if out.get("refused"):
+            raise Problem(409, "Can't redo this" if again else "Can't undo this", out["refused"])
+        cache.invalidate()
+        for row in out.pop("restored"):
+            sync.person_added(row)
+        return out
+
+    @app.post("/changes/{change_id}/undo", operation_id="undoChange")
+    def undo_change(change_id: uuid.UUID):
+        return undo(change_id, False)
+
+    @app.post("/changes/{change_id}/redo", operation_id="redoChange")
+    def redo_change(change_id: uuid.UUID):
+        return undo(change_id, True)
 
     # ---- parent overrides (links made on WikiTree that the WikiTree data doesn't have yet) ----------
 

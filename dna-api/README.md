@@ -40,8 +40,9 @@ to the WikiTree API.
   When the profile arrives it is deleted, and its kits, tags and children move to the profile.
   A parent entered on it that WikiTree lacks becomes a parent override. The row is kept as it was
   in `wikitree.replaced_standins`, which is the only place its notes are then.
-- **Daily**, everyone in `wikitree.person`: `getPeople`, 200 at a time. It is due 24 hours after
-  the last one, however long the app was closed in between. Parents newly given on
+- **Somebody asks for a refresh**, of everyone in `wikitree.person` (`refreshWikiTree`) or of one
+  person and their ancestors (`fetchPersonFromWikiTree`): `getPeople`, 200 at a time. Nothing is
+  refreshed by itself. Parents newly given on
   WikiTree are then followed as far as they go. Someone WikiTree no longer shows is kept as they were. Profiles
   merged or renamed on WikiTree are followed, with everything attached to them.
 - **Someone signs in** (`signInToWikiTree`, then `fetchMyFamily`): they and everyone above them. The
@@ -55,7 +56,7 @@ to the WikiTree API.
 - **People added go first**: a long fetch lets a newer one in between two requests.
 - **Not hammering**: one request at a time, at least 2 seconds apart, so at most 30 a minute
   where WikiTree allows 200. When it can't be reached a job tries again after 1, 5, 15, 60 and 180
-  minutes, then waits for the next daily refresh.
+  minutes, then waits until somebody asks again.
 
 Set `DNA_API_WIKITREE_URL` to nothing to turn it off.
 
@@ -89,6 +90,16 @@ private or from WikiTree (two WikiTree profiles are merged on WikiTree). `previe
 both sides; `mergePeople` refuses until each real disagreement is decided with `take=` or
 `keep=`, then `dna.merge_people` (db/changes/0009, replaced in 0011) moves everything in one transaction and
 keeps every row it changed, as it was, in `dna.person_merges`.
+
+## Undo
+
+Every change to people and kits made through the API is recorded row by row, as it was before and
+after, by triggers in the database (`db/changes/0015_undo.sql`), and kept 90 days: `listChanges`,
+`undoChange`, `redoChange`. Requests with the same `X-Change-Id` header are one change; tree-app sends
+one per form. An undo puts back only what the change did, keeps anything else that has happened to
+those rows since, and is refused, saying why, when what it did has been built on. Not recorded: what
+comes from WikiTree, segment imports and reconstructions ([`dna_api/changes.py`](dna_api/changes.py)
+lists what is).
 
 ## Which copy a segment sits on, from the comparisons that found nothing
 
