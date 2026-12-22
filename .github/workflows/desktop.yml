@@ -46,10 +46,11 @@ jobs:
           name: cognate-setup
           path: desktop/dist/cognate-setup-*.exe
       - name: Put a new version on the Releases page
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="desktop-v$(node -p "require('./package.json').version")"
           if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is already there"; exit 0; fi
           gh release create "$tag" dist/cognate-setup-*.exe test-output/*.png --target "$GITHUB_SHA" --prerelease --title "cognate for Windows, ${tag#desktop-v}" \
-            --notes "Early Windows build for testing. It isn't signed, so Windows asks before running it. There are no backups yet."
+            --notes "Early Windows build for testing. It isn't signed, so Windows asks before running it."

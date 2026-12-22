@@ -11,16 +11,21 @@ import csv
 import io
 import json
 import re
+import tempfile
 import uuid
+from datetime import date
 
 import anyio
 
 import yaml
 from fastapi import FastAPI, Path as PathParam, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+
+from starlette.background import BackgroundTask
 
 from . import reconstruct, relationships, sides, triangulate
+from .backup import CHUNK, IN_MEMORY, BackupError, Backups, NotReplaced
 from .pedigree import pedigree_csv, walk
 from .segment_file import SegmentFileError, import_rows, read_upload, record_no_match
 from .catalog import CatalogCache
@@ -34,7 +39,7 @@ from .matches import (matches_csv, merge_overlaps, paint, paint_csv, parse_chrom
                       plan_downloads, plan_runs, segments_csv, summary)
 from .overrides import ParentOverrides, overrides_csv
 from .private import PARAMS, Invalid, PrivateTree, is_placeholder, people_csv
-from .sync import Sync
+from .sync import StillFetching, Sync
 from .tree import CHANGE, Tree, TreeUnavailable, make_tree
 from .wikitree_api import NotSignedIn, WikiTreeApi, WikiTreeUnavailable
 
@@ -409,6 +414,66 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
     @app.post("/changes/{change_id}/redo", operation_id="redoChange")
     def redo_change(change_id: uuid.UUID):
         return undo(change_id, True)
+
+    # ---- backups ----------------------------------------------------------------------------
+
+    backups = Backups(settings.database_url, settings.changes_dir)
+    app.state.backups = backups
+
+    @app.exception_handler(BackupError)
+    async def _not_a_backup(_: Request, e: BackupError):
+        return problem(400, "Not restored", str(e))
+
+    @asynccontextmanager
+    async def uploaded(request: Request):
+        with tempfile.SpooledTemporaryFile(IN_MEMORY) as f:
+            async for data in request.stream():
+                await anyio.to_thread.run_sync(f.write, data)
+            f.seek(0)
+            yield f
+
+    def replace_tree(work) -> dict:
+        try:
+            with sync.paused():
+                work()
+                cache.invalidate()
+        except NotReplaced:
+            raise Problem(409, "There is a tree here already", "Restoring a backup replaces everything here. "
+                                                               "Send replace=true to do that.") from None
+        except StillFetching:
+            raise Problem(409, "Not restored", "People are being fetched from WikiTree just now. "
+                                               "Try again in a minute.") from None
+        return backups.status()
+
+    @app.get("/backup", operation_id="backupStatus")
+    def backup_status():
+        return backups.status()
+
+    @app.get("/backup/file", operation_id="saveBackup")
+    def save_backup():
+        f = backups.save()
+        return StreamingResponse(iter(lambda: f.read(CHUNK), b""), media_type="application/zip",
+                                 background=BackgroundTask(f.close), headers={
+            "content-disposition": f'attachment; filename="cognate-backup-{date.today().isoformat()}.zip"'})
+
+    @app.post("/backup/saved", operation_id="backupSaved")
+    def backup_saved():
+        backups.saved()
+        return backups.status()
+
+    @app.post("/backup/check", operation_id="checkBackup")
+    async def check_backup(request: Request):
+        async with uploaded(request) as f:
+            return await anyio.to_thread.run_sync(backups.check, f)
+
+    @app.post("/backup/restore", operation_id="restoreBackup")
+    async def restore_backup(request: Request, replace: bool = False):
+        async with uploaded(request) as f:
+            return await anyio.to_thread.run_sync(lambda: replace_tree(lambda: backups.restore(f, replace)))
+
+    @app.post("/backup/switch-back", operation_id="switchBack")
+    def switch_back():
+        return replace_tree(backups.switch_back)
 
     # ---- parent overrides (links made on WikiTree that the WikiTree data doesn't have yet) ----------
 

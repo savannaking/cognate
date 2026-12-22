@@ -47,7 +47,9 @@ ALTER TABLE dna.kits ADD COLUMN something text;
 ```
 
 then `db\lb.ps1 update`. Never edit a changeset that has been applied: Liquibase checks each
-one's checksum and refuses to run if one changed. Change it with a new changeset instead.
+one's checksum and refuses to run if one changed. Change it with a new changeset instead. Backups depend on this too: restoring one drops the `dna` and
+`wikitree` schemas and runs the changesets again, in one transaction, up to where the file was made. So
+a changeset may touch only those two schemas, and must be able to run in a transaction.
 
 - `splitStatements:false` sends the changeset to Postgres as one script, so `$$` function
   bodies are safe; `stripComments:false` keeps `--` comments inside them (Liquibase strips

@@ -73,6 +73,31 @@ try {
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByRole("heading", { name: "Search" }).waitFor();
   assert.ok(await page.getByRole("button", { name: "Back" }).isDisabled(), "nothing before the first page");
+  step("save a backup, change the tree, and restore it");
+  const saved = path.join(os.tmpdir(), "Zoë Test", "backup.zip");
+  // As the person would in Windows' own Save As window, which a test can't use.
+  await app.evaluate(({ session }, to) => session.defaultSession.on("will-download", (_, item) => item.setSavePath(to)), saved);
+  await page.getByRole("link", { name: "Backup", exact: true }).click();
+  await page.getByText("You haven\u2019t saved a backup yet.").waitFor();
+  await page.getByRole("link", { name: "Save a backup" }).click();
+  await page.getByText(/^Last saved /).waitFor({ timeout: 30_000 });
+  assert.ok(fs.statSync(saved).size > 1000);
+  await page.screenshot({ path: path.join(shots, "4-backup.png"), fullPage: true });
+  await page.goto(new URL("/person/new", page.url()).href);
+  await page.getByLabel("Given names").fill("Later");
+  await page.getByLabel("Surname at birth").fill("Sample");
+  await page.locator("form button[type=submit]").last().click();
+  await page.waitForURL(/person\/Sample-0001/, { timeout: 30_000 });
+  await page.getByRole("link", { name: "Backup", exact: true }).click();
+  await page.getByLabel(/Backup file/).setInputFiles(saved);
+  const replace = page.getByRole("button", { name: /Replace my tree/ });
+  await replace.waitFor({ timeout: 30_000 });
+  assert.ok(await replace.isDisabled(), "not by accident");
+  await page.getByLabel(/Type "replace"/).fill("replace");
+  await replace.click();
+  await page.getByText("Your backup has been restored.").waitFor({ timeout: 60_000 });
+  assert.equal((await page.request.get(new URL("/person/Sample-0001", page.url()).href)).status(), 404);
+  assert.equal((await page.request.get(new URL("/person/Tester-0001", page.url()).href)).status(), 200);
   step("sign in to WikiTree");
   await signInAndFetch(app, page, { already: "Tester-0001",
     shot: (name) => page.screenshot({ path: path.join(shots, `3-${name}.png`) }) });

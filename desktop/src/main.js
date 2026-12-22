@@ -13,7 +13,7 @@ const { isSignIn, openSignIn } = require("./sign-in.js");
 const dataDir = process.env.COGNATE_DATA_DIR || path.join(app.getPath("home"), "cognate-data");
 fs.mkdirSync(dataDir, { recursive: true });
 app.setPath("userData", path.join(dataDir, "window"));
-// Up to 0.7.0 the tree was in AppData.
+// Up to 0.8.0 the tree was in AppData.
 const before = process.env.COGNATE_DATA_DIR ? null : path.join(process.env.LOCALAPPDATA ?? app.getPath("appData"), "cognate-data");
 let moved = false;
 let moveBack = false;
@@ -70,6 +70,19 @@ function keepInside(contents) {
   contents.on("will-redirect", stay);
 }
 
+/** A backup counts as saved once its file is where the person wanted it, not when they cancel.
+ *  The page says so itself, as anything else it sends. */
+function noteBackups() {
+  session.defaultSession.on("will-download", (_, item) => {
+    if (!origin || item.getURL() !== `${origin}/api/backup/file`) return;
+    item.once("done", (_, state) => {
+      if (state !== "completed") return;
+      win?.webContents.executeJavaScript(`fetch("/api/backup/saved", { method: "POST" })
+        .then(() => window.dispatchEvent(new Event("cognate-backup-saved")))`).catch(() => {});
+    });
+  });
+}
+
 function openWindow() {
   win = new BrowserWindow({
     width: 1280, height: 860, title: "cognate",
@@ -113,6 +126,7 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(menu);
     session.defaultSession.setPermissionRequestHandler((_, permission, allow) =>
       allow(permission === "clipboard-sanitized-write"));
+    noteBackups();
     openWindow();
     try {
       moved = before !== null && moveTree(before, dataDir);

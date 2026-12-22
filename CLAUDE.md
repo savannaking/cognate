@@ -8,7 +8,9 @@ Read [README.md](README.md) for what it does and how it runs.
 - `dna-api/openapi.yaml` is written by hand and is the contract. Change it together with the
   route in `dna_api/app.py`; `tests/test_spec_matches.py` fails if they differ.
 - The schema changes only through a new file in `db/changes/` (see `db/README.md`). Never edit
-  a changeset that has been applied to a database someone uses.
+  a changeset that has been applied to a database someone uses, and never fold them together:
+  restoring an old backup runs them again (`dna_api/backup.py`). So each must be able to run in a
+  transaction and touch only the `dna` and `wikitree` schemas.
 - A new table that refers to a person must also be handled in `dna.merge_people` and
   `wikitree.move_person`.
 - A new table that people change in the app must be added to `dna.change_tables()` and given the

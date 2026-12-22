@@ -65,6 +65,7 @@ services:
               "--reload", "--reload-dir", "/work/dna-api/dna_api"]
     volumes:
       - ./dna-api:/work/dna-api
+      - ./db/changes:/work/db/changes:ro            # to restore a backup
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/openapi.json', timeout=5)"]
       interval: 5s

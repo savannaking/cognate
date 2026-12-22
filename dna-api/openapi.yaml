@@ -45,6 +45,9 @@ tags:
       Fetching from the WikiTree API, in the background. Someone who has died and is added under
       their real WikiTree ID is fetched with all their ancestors there; they are fetched
       again when somebody asks, one line at a time or all of them. Nothing is ever sent to WikiTree but the IDs asked for.
+  - name: backup
+    description: |
+      Saving everything to one file and restoring it. Needs DNA_API_DATABASE_URL.
 
 paths:
   /kits/all:
@@ -2408,6 +2411,148 @@ paths:
         '503':
           $ref: '#/components/responses/TreeUnavailable'
 
+  /backup:
+    get:
+      tags: [backup]
+      operationId: backupStatus
+      summary: When a backup was last saved, and what is here.
+      responses:
+        '200':
+          description: The state of things.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupStatus'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /backup/file:
+    get:
+      tags: [backup]
+      operationId: saveBackup
+      summary: Everything in the database, as one zip file.
+      description: |
+        A CSV for each table, and backup.json, which says what they are. Not encrypted: it has the
+        private people and their DNA matches, and what was deleted in the last 90 days (undo).
+        Call backupSaved once it has been stored somewhere.
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /backup/saved:
+    post:
+      tags: [backup]
+      operationId: backupSaved
+      summary: Note that a backup was saved just now.
+      responses:
+        '200':
+          description: Noted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupStatus'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /backup/check:
+    post:
+      tags: [backup]
+      operationId: checkBackup
+      summary: Say what is in a backup file, without restoring it.
+      description: |
+        The whole file is checked. Refused if it is damaged, isn't a backup, or was made with a
+        newer version of cognate.
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: It can be restored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupContents'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /backup/restore:
+    post:
+      tags: [backup]
+      operationId: restoreBackup
+      summary: Replace everything here with what is in a backup file.
+      description: |
+        Works completely or changes nothing. A backup made with an older version is brought up to
+        date. The tree that is replaced is kept until the next restore (switchBack).
+      parameters:
+        - name: replace
+          in: query
+          required: false
+          description: Must be true if there are people or kits here already.
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Restored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Refused; nothing was changed. `detail` says why.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /backup/switch-back:
+    post:
+      tags: [backup]
+      operationId: switchBack
+      summary: Put back the tree that the last restore replaced.
+      description: The tree that is here now is kept in its place, so this can be done again.
+      responses:
+        '200':
+          description: Switched.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Refused; nothing was changed. `detail` says why.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
   /tags:
     get:
       tags: [kits]
@@ -2908,6 +3053,52 @@ components:
       example: Maternal
 
   schemas:
+    BackupCounts:
+      type: object
+      description: How much a tree holds.
+      required: [private_people, wikitree_people, kits, matches, segments]
+      properties:
+        private_people:
+          type: integer
+        wikitree_people:
+          type: integer
+        kits:
+          type: integer
+        matches:
+          type: integer
+        segments:
+          type: integer
+    BackupContents:
+      type: object
+      required: [made_at, counts]
+      properties:
+        made_at:
+          type: string
+          format: date-time
+        counts:
+          $ref: '#/components/schemas/BackupCounts'
+    BackupStatus:
+      type: object
+      required: [saved_at, here, replaced]
+      properties:
+        saved_at:
+          type: [string, 'null']
+          format: date-time
+          description: When what is here was last saved to a backup file; null if never.
+        here:
+          $ref: '#/components/schemas/BackupCounts'
+        replaced:
+          description: The tree that the last restore replaced, if one is kept.
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [replaced_at, counts]
+              properties:
+                replaced_at:
+                  type: string
+                  format: date-time
+                counts:
+                  $ref: '#/components/schemas/BackupCounts'
     Change:
       type: object
       required: [change_id, label, made_at, undone_at]

@@ -369,3 +369,8 @@ ul.paint-blank { padding-left: 18px; font-size: 0.875rem; }
 .last-change .problem, .undo-form .problem { flex-basis: 100%; margin: 4px 0; }
 .last-change .actions, .undo-form .actions { margin: 0; }
 @media (max-width: 600px) { .last-change { padding: 0 16px; } }
+
+/* ---- backup */
+.backup { margin-bottom: 24px; }
+.backup > h2 { margin-top: 0; }
+.backup > p, .backup > .note { max-width: 70ch; }

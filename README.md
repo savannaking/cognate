@@ -59,9 +59,15 @@ you entered about them yourself is never changed. People you had already entered
 rather than added again. The login lasts until cognate is closed; refreshing people who
 have died doesn't need it.
 
-## What isn't here yet
+## Backups
 
-- **Backups.** Nothing backs up the database for you.
+**Backup > Save a backup** puts everything in one zip file, to keep wherever you like. Nothing is
+backed up unless you do. The file isn't encrypted, and has living people's details and DNA matches
+in it, so keep it private. Inside is a CSV for each table, readable without cognate.
+
+**Restore a backup**, on the same page, replaces everything in cognate with what is in the file. It
+works on another computer and in newer versions of cognate. The tree it replaced is kept until the
+next restore, so you can switch back.
 
 [ROADMAP.md](ROADMAP.md) lists what comes next.
 

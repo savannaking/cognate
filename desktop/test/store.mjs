@@ -12,7 +12,7 @@ if (!process.env.CI) throw new Error("This installs and removes cognate; it only
 const [appx, setup] = process.argv.slice(2).map((f) => path.resolve(f));
 const local = process.env.LOCALAPPDATA;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ps = (script) => execFileSync("powershell", ["-NoProfile", "-Command", "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';" + script], { encoding: "utf8" }).trim();
+const ps = (script) => execFileSync("powershell", ["-NoProfile", "-Command", "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';" + script], { encoding: "utf8", timeout: 90_000 }).trim();
 const step = (s) => console.log(`\n== ${s}`);
 const shots = path.resolve("test-output"); fs.mkdirSync(shots, { recursive: true });
 const attempt = async (what, f) => { try { console.log(what, "->", await f()); } catch (e) { process.exitCode = 1; console.log(what, "FAILED", String(e.stderr || e.stack || e).slice(0, 1500)); } };
@@ -29,9 +29,9 @@ const procs = () => ps(`(Get-CimInstance Win32_Process | Where-Object { $_.Execu
 const places = () => ({ home: path.join(process.env.USERPROFILE, "cognate-data"), plain: path.join(local, "cognate-data"), private: path.join(local, "Packages", family, "LocalCache", "Local", "cognate-data") });
 const show = () => { for (const [k, d] of Object.entries(places())) console.log(k, d, fs.existsSync(d) ? fs.readdirSync(d).join(" ") + " | db: " + (fs.existsSync(path.join(d, "database")) ? fs.readdirSync(path.join(d, "database")).join(" ") : "-") : "absent"); };
 async function windowOf(port) {
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < 200; i++) {
     try {
-      const b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+      const b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 });
       const p = b.contexts()[0].pages().find((x) => /^http:\/\/127/.test(x.url()));
       if (p) return [b, p];
       await b.close();
@@ -72,6 +72,27 @@ const sameTree = async (open) => {
   return "the tree is there";
 };
 
+if (process.env.EXPLORE) {
+  const loc = ps("(Get-AppxPackage cognate.placeholder).InstallLocation");
+  const ways = {
+    command: () => ps(`Invoke-CommandInDesktopPackage -PackageFamilyName '${family}' -AppId cognate -Command '${loc}\\app\\cognate.exe' -Args '--remote-debugging-port=9333'`),
+    explorer: () => ps(`Start-Process explorer.exe 'shell:AppsFolder\\${family}!cognate'`),
+    activate: () => activate("--remote-debugging-port=9333"),
+  };
+  for (const [name, go] of Object.entries(ways)) {
+    step(name);
+    await attempt("start", () => { console.log(new Date().toISOString()); return go(); });
+    await sleep(45_000);
+    console.log(new Date().toISOString(), procs());
+    console.log(ps("(Get-Process | ? MainWindowTitle | % { $_.Name + ': ' + $_.MainWindowTitle }) -join '; '"));
+    show();
+    for (const d of Object.values(places())) { const l = path.join(d, "logs"); if (fs.existsSync(l)) for (const f of fs.readdirSync(l)) console.log("--", f, fs.readFileSync(path.join(l, f), "utf8").slice(-800)); }
+    try { console.log((await (await fetch("http://127.0.0.1:9333/json/list", { signal: AbortSignal.timeout(5000) })).text()).slice(0, 800)); } catch (e) { console.log("cdp:", String(e.cause ?? e)); }
+    await attempt("close", close);
+  }
+  console.log(ps("(Get-WinEvent -LogName 'Microsoft-Windows-AppModel-Runtime/Admin','Microsoft-Windows-TWinUI/Operational' -MaxEvents 15 -ErrorAction SilentlyContinue | % { $_.Message }) -join [Environment]::NewLine"));
+  process.exit(0);
+}
 await attempt("the Store version starts, and a person is added", async () => {
   const t = Date.now(); const [b, p] = await openStore();
   console.log(`open after ${(Date.now() - t) / 1000} s`);

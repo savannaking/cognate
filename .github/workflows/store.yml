@@ -18,9 +18,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  store:
+  build:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -38,13 +38,39 @@ jobs:
       - run: npm run assemble
       - run: npm run dist
       - run: npx electron-builder --win appx --x64 --publish never --config electron-builder.store.yml
-      - run: node test/store.mjs dist/cognate-store-*.appx dist/cognate-setup-*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          compression-level: 0
+          path: |
+            desktop/dist/cognate-store-*.appx
+            desktop/dist/cognate-setup-*.exe
+  test:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: desktop/dist
+      - name: Install, use and remove both
+        run: node test/store.mjs dist/cognate-store-*.appx dist/cognate-setup-*.exe
+        env:
+          EXPLORE: 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: store-output
+          name: test-output
           path: desktop/test-output
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cognate-store
-          path: desktop/dist/cognate-store-*.appx

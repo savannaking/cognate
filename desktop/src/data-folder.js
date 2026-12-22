@@ -1,4 +1,4 @@
-// Where the family tree is kept, and moving one there from where versions up to 0.7.0 kept it.
+// Where the family tree is kept, and moving one there from where versions up to 0.8.0 kept it.
 const fs = require("node:fs");
 const path = require("node:path");
 
