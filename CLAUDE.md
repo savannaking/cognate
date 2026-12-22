@@ -9,7 +9,10 @@ Read [README.md](README.md) for what it does and how it runs.
   route in `dna_api/app.py`; `tests/test_spec_matches.py` fails if they differ.
 - The schema changes only through a new file in `db/changes/` (see `db/README.md`). Never edit
   a changeset that has been applied to a database someone uses.
-- A new table that refers to a person must also be handled in `dna.merge_people`.
+- A new table that refers to a person must also be handled in `dna.merge_people` and
+  `wikitree.move_person`.
+- People from WikiTree are fetched only by the worker in `dna_api/sync.py`, never while a request
+  waits, and saved only by `wikitree.save_profiles`. Tests never call the real WikiTree.
 
 ## Rules
 
@@ -28,5 +31,5 @@ cd dna-api && python -m pip install -e ".[dev,postgres]" && python -m pytest
 cd tree-app && npm ci && npm run typecheck && npm run build
 ```
 
-`test_merge_sql.py` and `test_sides_sql.py` run only when `DNA_TEST_DATABASE_URL` names a
+`test_merge_sql.py`, `test_sides_sql.py` and `test_wikitree_sql.py` run only when `DNA_TEST_DATABASE_URL` names a
 scratch database built from `db/changes`. Never point it at a real one.

@@ -3,6 +3,7 @@ tests/test_spec_matches.py checks these routes against it.
 
 Run:  uvicorn dna_api.app:app --host 127.0.0.1 --port 8010
 """
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -28,8 +29,10 @@ from .merge import Merger
 from .matches import (matches_csv, merge_overlaps, paint, paint_csv, parse_chromosomes,
                       plan_downloads, plan_runs, segments_csv, summary)
 from .overrides import ParentOverrides, overrides_csv
-from .private import PARAMS, Invalid, PrivateTree, people_csv
+from .private import PARAMS, Invalid, PrivateTree, is_placeholder, people_csv
+from .sync import Sync
 from .tree import Tree, TreeUnavailable, make_tree
+from .wikitree_api import WikiTreeApi
 
 SPEC_PATH = Path(__file__).resolve().parent.parent / "openapi.yaml"
 GED_ID = r"^[A-Za-z0-9]+$"
@@ -97,8 +100,18 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
     cache = CatalogCache(settings, tree)
     spec = yaml.safe_load(SPEC_PATH.read_text(encoding="utf-8"))
 
-    app = FastAPI(title=spec["info"]["title"], version=spec["info"]["version"])
+    sync = Sync(tree, WikiTreeApi(settings.wikitree_url) if settings.wikitree_url else None,
+                changed=cache.invalidate)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        sync.start()                          # only when really served, so not in the tests
+        yield
+        sync.stop()
+
+    app = FastAPI(title=spec["info"]["title"], version=spec["info"]["version"], lifespan=lifespan)
     app.state.cache = cache
+    app.state.sync = sync
     app.state.tree = tree
     app.openapi = lambda: spec            # serve the hand-written contract
 
@@ -229,7 +242,9 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
                            father: Parent = None, mother: Parent = None, notes: Name = None):
         v = values(given_names=given_names, last_name_birth=last_name_birth, suffix=suffix, sex=sex,
                    birth_year=birth_year, is_living=is_living, father=father, mother=mother, notes=notes)
-        return person_csv(private.add(wikitree_id, v), 201)
+        row = private.add(wikitree_id, v)
+        sync.person_added(row)
+        return person_csv(row, 201)
 
     @app.patch("/tree-private/{wikitree_id}", operation_id="updatePrivatePerson")
     def update_private_person(wikitree_id: PrivateId, given_names: Name = None,
@@ -240,7 +255,10 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
         v = values(given_names=given_names, last_name_birth=last_name_birth, suffix=suffix, sex=sex,
                    birth_year=birth_year, is_living=is_living, father=father, mother=mother, notes=notes)
         fields = [c.strip() for c in (clear or "").split(",") if c.strip()]
-        return person_csv(private.update(wikitree_id, v, fields))
+        row = private.update(wikitree_id, v, fields)
+        if "is_living" in v:                  # they may have died since they were added
+            sync.person_added(row)
+        return person_csv(row)
 
     @app.delete("/tree-private/{wikitree_id}", operation_id="deletePrivatePerson")
     def delete_private_person(wikitree_id: PrivateId):
@@ -252,7 +270,39 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
     @app.post("/tree-private/{wikitree_id}/rename", operation_id="renamePrivatePerson")
     def rename_private_person(wikitree_id: PrivateId,
                               new_id: Annotated[str, Query(pattern=WIKITREE_ID)]):
-        return person_csv(private.rename(wikitree_id, new_id))
+        row = private.rename(wikitree_id, new_id)
+        sync.person_added(row)
+        return person_csv(row)
+
+    # ---- fetching from WikiTree --------------------------------------------------------------
+
+    def fetching() -> None:
+        if not sync.on:
+            raise Problem(409, "Fetching is off", "DNA_API_WIKITREE_URL is set to nothing, so "
+                                                  "nothing is fetched from WikiTree.")
+
+    @app.get("/wikitree", operation_id="wikiTreeStatus")
+    def wikitree_status():
+        return dict(tree.fetch_status(), on=sync.on)
+
+    @app.post("/wikitree/refresh", operation_id="refreshWikiTree", status_code=202)
+    def refresh_wikitree():
+        fetching()
+        return sync.ask(None)
+
+    @app.get("/people/{wikitree_id}/wikitree", operation_id="wikiTreeStatusOfPerson")
+    def wikitree_status_of_person(wikitree_id: PrivateId):
+        return dict(tree.person_fetch(find_person(wikitree_id)["wikitree_id"]), on=sync.on)
+
+    @app.post("/people/{wikitree_id}/wikitree", operation_id="fetchPersonFromWikiTree", status_code=202)
+    def fetch_person_from_wikitree(wikitree_id: PrivateId):
+        fetching()
+        p = find_person(wikitree_id)
+        if p["private"] and (p["is_living"] or is_placeholder(p["wikitree_id"])):
+            raise Problem(400, "Not from WikiTree", f"{p['wikitree_id']} is a private person here, "
+                          f"not a WikiTree profile. Only people who have died, under their real "
+                          f"WikiTree ID, are fetched.")
+        return sync.ask(p["wikitree_id"])
 
     # ---- merging a duplicate profile into the one that stays -------------------------------
 

@@ -643,6 +643,115 @@ WHERE {wikitree_id} = '' OR {wikitree_id} IN (m.duplicate, m.survivor)
 """
 
 
+# ---- fetching from WikiTree (db/changes/0012_wikitree_fetch.sql; the worker is sync.py) --------
+
+# A stand-in is someone who has died, entered under a real WikiTree ID, whose profile hasn't
+# been fetched yet. This queues the ones that `{which}` picks out.
+_QUEUE_STANDINS = """INSERT INTO wikitree.fetch_jobs (kind, wikitree_id, reason)
+  SELECT 'ancestors', t.wikitree_id, 'added' FROM wikitree.tree_private t
+  WHERE NOT t.is_living AND NOT t.placeholder AND {which}
+  ON CONFLICT DO NOTHING RETURNING job_id"""
+_NEVER_TRIED = ("NOT EXISTS (SELECT 1 FROM wikitree.fetch_jobs j WHERE j.kind = 'ancestors' "
+                "AND lower(j.wikitree_id) = lower(t.wikitree_id))")
+
+# Queue a fetch: of one person's ancestors, or with a blank ID of everyone (and of any stand-in
+# still without its profile). One that is already waiting is brought forward instead.
+ADD_FETCH_JOB_SQL = f"""
+WITH old AS (UPDATE wikitree.fetch_jobs j
+  SET not_before = now(), attempts = 0, reason = CASE WHEN j.state = 'queued' THEN {{reason}} ELSE j.reason END
+  WHERE j.state IN ('queued', 'running') AND coalesce(lower(j.wikitree_id), '') = lower({{wikitree_id}})
+  RETURNING j.*),
+new AS (INSERT INTO wikitree.fetch_jobs (kind, wikitree_id, reason)
+  SELECT CASE WHEN {{wikitree_id}} = '' THEN 'refresh' ELSE 'ancestors' END, nullif({{wikitree_id}}, ''), {{reason}}
+  WHERE NOT EXISTS (SELECT 1 FROM old)
+  ON CONFLICT DO NOTHING RETURNING *),
+standins AS ({_QUEUE_STANDINS.format(which="{wikitree_id} = ''")})
+SELECT to_jsonb(x)::text FROM (SELECT * FROM old UNION ALL SELECT * FROM new) x LIMIT 1
+"""
+
+REQUEUE_FETCH_JOBS_SQL = """
+UPDATE wikitree.fetch_jobs SET state = 'queued', not_before = now(), attempts = 0
+WHERE state = 'running' RETURNING job_id
+"""
+
+# When everyone was last fetched; before the first time, when the first person was.
+_LAST_REFRESH = """coalesce(
+    (SELECT max(finished_at) FROM wikitree.fetch_jobs WHERE kind = 'refresh' AND finished_at IS NOT NULL),
+    (SELECT min(finished_at) FROM wikitree.fetch_jobs WHERE state = 'done'))"""
+
+# Stand-ins nobody has asked WikiTree about yet; and once a day, everyone. Old finished jobs go.
+QUEUE_DUE_FETCHES_SQL = f"""
+WITH due AS (SELECT EXISTS (SELECT 1 FROM wikitree.person)
+                    AND coalesce({_LAST_REFRESH} < now() - interval '24 hours', true)
+                    AND NOT EXISTS (SELECT 1 FROM wikitree.fetch_jobs
+                                    WHERE kind = 'refresh' AND state IN ('queued', 'running')) AS yes),
+standins AS ({_QUEUE_STANDINS.format(which=f"((SELECT yes FROM due) OR {_NEVER_TRIED})")}),
+everyone AS (INSERT INTO wikitree.fetch_jobs (kind, reason)
+  SELECT 'refresh', 'daily' FROM due WHERE yes ON CONFLICT DO NOTHING RETURNING job_id),
+old AS (DELETE FROM wikitree.fetch_jobs j WHERE (SELECT yes FROM due) AND j.state = 'done'
+  AND j.finished_at < now() - interval '90 days' RETURNING job_id)
+SELECT (SELECT count(*) FROM standins) + (SELECT count(*) FROM everyone)
+"""
+
+# People who were just added come before a refresh of everyone.
+NEXT_FETCH_JOB_SQL = """
+UPDATE wikitree.fetch_jobs j
+SET state = 'running', started_at = now(), attempts = j.attempts + 1, message = NULL
+WHERE j.job_id = (SELECT x.job_id FROM wikitree.fetch_jobs x
+                  WHERE x.state = 'queued' AND x.not_before <= now()
+                  ORDER BY x.kind = 'refresh', x.job_id LIMIT 1)
+RETURNING to_jsonb(j)::text
+"""
+
+UPDATE_FETCH_JOB_SQL = """
+UPDATE wikitree.fetch_jobs
+SET state = {state}, total = nullif({total}, '')::int, done = {done}::int, added = {added}::int,
+    changed = {changed}::int, message = nullif({message}, ''),
+    not_before = now() + {minutes}::int * interval '1 minute',
+    finished_at = CASE WHEN {state} IN ('done', 'failed') THEN now() END
+WHERE job_id = {job_id}::int RETURNING job_id
+"""
+
+SAVE_PROFILES_SQL = "SELECT wikitree.save_profiles({profiles}::jsonb, {moved}::jsonb, {asked}::jsonb)::text"
+
+WIKITREE_IDS_SQL = "SELECT id FROM wikitree.person ORDER BY id"
+
+# How the fetching stands: counts, the refresh of everyone (the open one, else the latest),
+# when the next is due, and people being fetched or whose last fetch failed.
+FETCH_STATUS_SQL = f"""
+SELECT jsonb_build_object(
+  'people', (SELECT count(*) FROM wikitree.person),
+  'refreshed_at', (SELECT max(finished_at) FROM wikitree.fetch_jobs WHERE kind = 'refresh' AND state = 'done'),
+  'next_refresh', CASE WHEN EXISTS (SELECT 1 FROM wikitree.person)
+                       THEN greatest({_LAST_REFRESH} + interval '24 hours', now()) END,
+  'refresh', (SELECT to_jsonb(j) FROM wikitree.fetch_jobs j WHERE j.kind = 'refresh'
+              ORDER BY j.job_id DESC LIMIT 1),
+  'fetches', (SELECT coalesce(jsonb_agg(to_jsonb(j) ORDER BY j.job_id DESC), '[]'::jsonb) FROM (
+      SELECT DISTINCT ON (lower(x.wikitree_id)) x.* FROM wikitree.fetch_jobs x
+      WHERE x.kind = 'ancestors' ORDER BY lower(x.wikitree_id), x.job_id DESC) j
+    WHERE j.state IN ('queued', 'running')
+       OR (j.state = 'failed' AND EXISTS (SELECT 1 FROM wikitree.tree_private t
+             WHERE lower(t.wikitree_id) = lower(j.wikitree_id) AND NOT t.is_living)))
+)::text
+"""
+
+# One person: when their profile was last fetched, whether WikiTree has a parent for them who
+# isn't here yet, and the latest fetch asked for under their ID.
+PERSON_FETCH_SQL = """
+SELECT jsonb_build_object(
+  'fetched_at', p.fetched_at,
+  'father_on_wikitree', coalesce(p.father_id IS NOT NULL AND f.id IS NULL, false),
+  'mother_on_wikitree', coalesce(p.mother_id IS NOT NULL AND m.id IS NULL, false),
+  'fetch', (SELECT to_jsonb(j) FROM wikitree.fetch_jobs j
+            WHERE j.kind = 'ancestors' AND lower(j.wikitree_id) = lower({wikitree_id})
+            ORDER BY j.job_id DESC LIMIT 1))::text
+FROM (SELECT 1) one
+LEFT JOIN wikitree.person p ON p.id = (SELECT min(x.id) FROM wikitree.person x WHERE x.wikitree_id = {wikitree_id})
+LEFT JOIN wikitree.person f ON f.id = p.father_id
+LEFT JOIN wikitree.person m ON m.id = p.mother_id
+"""
+
+
 class Person(NamedTuple):
     wikitree_id: str
     father: str            # WikiTree IDs, '' if none recorded
@@ -783,6 +892,36 @@ class Tree(Protocol):
 
     def merges(self, wikitree_id: str = "") -> list[dict]:
         """Past merges, newest first; only those involving wikitree_id if given."""
+
+
+    def add_fetch_job(self, wikitree_id: str | None, reason: str) -> dict:
+        """Queue a fetch from WikiTree of a person's ancestors, or (None) of everyone; one
+        already waiting is brought forward. The job (a row of wikitree.fetch_jobs)."""
+
+    def requeue_fetch_jobs(self) -> None:
+        """Put jobs that were cut off while running back in the queue."""
+
+    def queue_due_fetches(self) -> None:
+        """Queue what is due: stand-ins not asked about yet, and once a day everyone."""
+
+    def next_fetch_job(self) -> dict | None:
+        """Take the next job that is due (it is now running); None if there is none."""
+
+    def update_fetch_job(self, job_id: int, state: str, progress: dict, message: str = "",
+                         wait_minutes: int = 0) -> None:
+        """Record how a job stands. `progress`: total, done, added, changed."""
+
+    def save_profiles(self, profiles: list[dict], moved: dict, asked: dict) -> dict:
+        """Save profiles from WikiTree (wikitree.save_profiles): {added, changed, new_parents}."""
+
+    def wikitree_ids(self) -> list[int]:
+        """The numeric WikiTree ID of everyone in wikitree.person."""
+
+    def fetch_status(self) -> dict:
+        """How the fetching stands, as FETCH_STATUS_SQL."""
+
+    def person_fetch(self, wikitree_id: str) -> dict:
+        """How it stands for one exact WikiTree ID, as PERSON_FETCH_SQL."""
 
 
 class TreeUnavailable(RuntimeError):
@@ -1008,6 +1147,43 @@ class _Base:
     def merges(self, wikitree_id=""):
         rows = self._rows(MERGES_SQL, {"wikitree_id": wikitree_id})
         return json.loads(rows[0][0]) if rows else []
+
+
+    def add_fetch_job(self, wikitree_id, reason):
+        params = {"wikitree_id": wikitree_id or "", "reason": reason}
+        rows = self._rows(ADD_FETCH_JOB_SQL, params) or self._rows(ADD_FETCH_JOB_SQL, params)
+        return json.loads(rows[0][0])       # (twice: the job it ran into may just have finished)
+
+    def requeue_fetch_jobs(self):
+        self._rows(REQUEUE_FETCH_JOBS_SQL, {})
+
+    def queue_due_fetches(self):
+        self._rows(QUEUE_DUE_FETCHES_SQL, {})
+
+    def next_fetch_job(self):
+        rows = self._rows(NEXT_FETCH_JOB_SQL, {})
+        return json.loads(rows[0][0]) if rows else None
+
+    def update_fetch_job(self, job_id, state, progress, message="", wait_minutes=0):
+        self._rows(UPDATE_FETCH_JOB_SQL, {
+            "job_id": str(job_id), "state": state, "message": message, "minutes": str(wait_minutes),
+            "total": "" if progress["total"] is None else str(progress["total"]),
+            "done": str(progress["done"]), "added": str(progress["added"]),
+            "changed": str(progress["changed"])})
+
+    def save_profiles(self, profiles, moved, asked):
+        rows = self._rows(SAVE_PROFILES_SQL, {"profiles": json.dumps(profiles), "moved": json.dumps(moved),
+                                              "asked": json.dumps(asked)})
+        return json.loads(rows[0][0])
+
+    def wikitree_ids(self):
+        return [int(r[0]) for r in self._rows(WIKITREE_IDS_SQL, {})]
+
+    def fetch_status(self):
+        return json.loads(self._rows(FETCH_STATUS_SQL, {})[0][0])
+
+    def person_fetch(self, wikitree_id):
+        return json.loads(self._rows(PERSON_FETCH_SQL, {"wikitree_id": wikitree_id})[0][0])
 
 
 class DockerPsqlTree(_Base):

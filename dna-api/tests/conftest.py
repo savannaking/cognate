@@ -456,6 +456,22 @@ class FakeTree:
         return [m for m in reversed(getattr(self, "merge_log", []))
                 if not wikitree_id or wikitree_id in (m["duplicate"], m["survivor"])]
 
+    # ---- fetches from WikiTree: only the queue; the rest is in test_wikitree_sql.py ----
+
+    def add_fetch_job(self, wikitree_id, reason):
+        self._check()
+        self.jobs = getattr(self, "jobs", [])
+        self.jobs.append({"job_id": len(self.jobs) + 1, "wikitree_id": wikitree_id, "reason": reason,
+                          "kind": "ancestors" if wikitree_id else "refresh", "state": "queued"})
+        return self.jobs[-1]
+
+    def fetch_status(self):
+        return {"people": len(DB), "refreshed_at": None, "next_refresh": None, "refresh": None,
+                "fetches": getattr(self, "jobs", [])}
+
+    def person_fetch(self, wikitree_id):
+        return {"fetched_at": None, "father_on_wikitree": False, "mother_on_wikitree": False, "fetch": None}
+
 
 def settings(**kw):
     return Settings(**kw)

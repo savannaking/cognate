@@ -36,6 +36,11 @@ tags:
       back from it (usually living testers and their living parents), stored beside the
       WikiTree data and used together with it as one tree everywhere (kit searches,
       pedigrees, relationships). Also looking up anyone in the WikiTree data and the private people as one tree.
+  - name: wikitree
+    description: |
+      Fetching from the WikiTree API, in the background. Someone who has died and is added under
+      their real WikiTree ID is fetched with four generations of ancestors; everyone from
+      WikiTree is fetched again once a day. Nothing is ever sent to WikiTree but the IDs asked for.
 
 paths:
   /kits/all:
@@ -1922,6 +1927,125 @@ paths:
         '503':
           $ref: '#/components/responses/TreeUnavailable'
 
+  /wikitree:
+    get:
+      tags: [wikitree]
+      operationId: wikiTreeStatus
+      summary: How the WikiTree data here stands, and what is being fetched.
+      responses:
+        '200':
+          description: |
+            - people: how many WikiTree profiles are here.
+            - refreshed_at: when a refresh of all of them last finished; next_refresh: when the
+              next daily one is due.
+            - refresh: the latest refresh of everyone (null before the first).
+            - fetches: people whose ancestors are waiting or being fetched, and people entered by
+              WikiTree ID whose profile could not be fetched (message says why).
+            - on: false when fetching is turned off.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [people, refreshed_at, next_refresh, refresh, fetches, 'on']
+                properties:
+                  people: {type: integer}
+                  refreshed_at: {type: [string, 'null'], format: date-time}
+                  next_refresh: {type: [string, 'null'], format: date-time}
+                  refresh:
+                    oneOf:
+                      - $ref: '#/components/schemas/FetchJob'
+                      - type: 'null'
+                  fetches:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FetchJob'
+                  'on': {type: boolean}
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /wikitree/refresh:
+    post:
+      tags: [wikitree]
+      operationId: refreshWikiTree
+      summary: Fetch every WikiTree profile here again now, without waiting for the daily refresh.
+      description: |
+        Queues the refresh and returns at once; wikiTreeStatus says how it is going. People
+        entered by WikiTree ID whose profile isn't here yet are tried again too. If a refresh is
+        already waiting or running, that one is returned.
+      responses:
+        '202':
+          description: The refresh, queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FetchJob'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
+  /people/{wikitree_id}/wikitree:
+    get:
+      tags: [wikitree]
+      operationId: wikiTreeStatusOfPerson
+      summary: When a person was last fetched from WikiTree, and what of theirs isn't here yet.
+      parameters:
+        - $ref: '#/components/parameters/fetch_person'
+      responses:
+        '200':
+          description: |
+            - fetched_at: when their profile was last fetched (null if it never was).
+            - father_on_wikitree, mother_on_wikitree: WikiTree records that parent, but the
+              parent isn't here: they are beyond the generations fetched so far.
+            - fetch: the latest fetch of this person and their ancestors, if any.
+            - on: false when fetching is turned off.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [fetched_at, father_on_wikitree, mother_on_wikitree, fetch, 'on']
+                properties:
+                  fetched_at: {type: [string, 'null'], format: date-time}
+                  father_on_wikitree: {type: boolean}
+                  mother_on_wikitree: {type: boolean}
+                  fetch:
+                    oneOf:
+                      - $ref: '#/components/schemas/FetchJob'
+                      - type: 'null'
+                  'on': {type: boolean}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+    post:
+      tags: [wikitree]
+      operationId: fetchPersonFromWikiTree
+      summary: Fetch a person and four generations of their ancestors from WikiTree now.
+      description: |
+        For someone from WikiTree, or someone who has died and was entered under their real
+        WikiTree ID. (Adding such a person queues this by itself.) From the earliest ancestor
+        here it goes four generations further back. Returns at once; wikiTreeStatusOfPerson says
+        how it went.
+      parameters:
+        - $ref: '#/components/parameters/fetch_person'
+      responses:
+        '202':
+          description: The fetch, queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FetchJob'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
   /merge/preview:
     get:
       tags: [tree]
@@ -2264,6 +2388,14 @@ paths:
 
 components:
   parameters:
+    fetch_person:
+      name: wikitree_id
+      in: path
+      required: true
+      description: The person's WikiTree ID, case-insensitive.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Example-101
     merge_duplicate:
       name: duplicate
       in: query
@@ -2587,6 +2719,30 @@ components:
         ID with each name part capitalised (example-101 -> Example-101).
       pattern: '^.+-[0-9]+$'
       examples: [Example-101]
+
+    FetchJob:
+      type: object
+      description: |
+        One fetch from WikiTree. `ancestors` is a person and four generations of their
+        ancestors; `refresh` is everyone here.
+      required: [job_id, kind, wikitree_id, reason, state, requested_at, started_at, finished_at,
+                 not_before, attempts, total, done, added, changed, message]
+      properties:
+        job_id: {type: integer}
+        kind: {type: string, enum: [ancestors, refresh]}
+        wikitree_id: {type: [string, 'null'], description: Whose ancestors; null for a refresh.}
+        reason: {type: string, enum: [added, daily, button]}
+        state: {type: string, enum: [queued, running, done, failed]}
+        requested_at: {type: string, format: date-time}
+        started_at: {type: [string, 'null'], format: date-time}
+        finished_at: {type: [string, 'null'], format: date-time}
+        not_before: {type: string, format: date-time, description: A queued fetch waits until then.}
+        attempts: {type: integer}
+        total: {type: [integer, 'null'], description: 'People to fetch, once known.'}
+        done: {type: integer}
+        added: {type: integer, description: People who weren't here before.}
+        changed: {type: integer, description: People whose details changed.}
+        message: {type: [string, 'null'], description: What went wrong.}
 
     KitsCsv:
       type: string

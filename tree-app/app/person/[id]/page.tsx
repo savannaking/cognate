@@ -2,15 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import PersonLink from "@/components/PersonLink";
-import { getPeople, getPerson, isPlaceholder, list, yes, type Summary } from "@/lib/api";
-import { formatDate, lifespan, yearOf } from "@/lib/dates";
+import { api, getPeople, getPerson, isPlaceholder, list, yes, type PersonWikiTree, type Summary } from "@/lib/api";
+import { formatDate, formatMoment, lifespan, yearOf } from "@/lib/dates";
 import ActionForm from "@/components/ActionForm";
+import FetchNote from "@/components/FetchNote";
 import TagPicker from "@/components/TagPicker";
 import { MinCmField, MinCmInput, MinCmProvider } from "@/components/MinCm";
 import { hasMatches, kitRef, kitTags, personKits, siteLabel } from "@/lib/kits";
 import { displayName, getCategories, getMarriages } from "@/lib/people";
 import { reconstructAncestors, tagPerson } from "../actions";
-import { api } from "@/lib/api";
+import { fetchPerson } from "../../wikitree/actions";
 
 type Params = Promise<{ id: string }>;
 
@@ -26,14 +27,17 @@ export default async function PersonPage({ params }: { params: Params }) {
   if (p.wikitree_id !== id) redirect(`/person/${encodeURIComponent(p.wikitree_id)}`);
   const w = p.wikitree_id;
   const priv = yes(p.private);
+  // from WikiTree, or entered by WikiTree ID and waiting for their profile
+  const onWikiTree = !priv || (!yes(p.is_living) && !isPlaceholder(w));
 
-  const [fatherP, motherP, marriages, wtCategories, kits, available] = await Promise.all([
+  const [fatherP, motherP, marriages, wtCategories, kits, available, wt] = await Promise.all([
     p.father ? getPerson(p.father) : null,
     p.mother ? getPerson(p.mother) : null,
     priv ? [] : getMarriages(w),
     priv ? [] : getCategories(w),
     personKits(w),
     kitTags(),
+    onWikiTree ? api<PersonWikiTree>(`/people/${encodeURIComponent(w)}/wikitree`) : null,
   ]);
   // has anything been assigned to this person, and can a reconstruction be run from them?
   const reconstructions = await api<{ ancestor: string; cm: string; segments: string }[]>("/reconstructions")
@@ -60,6 +64,10 @@ export default async function PersonPage({ params }: { params: Params }) {
   const childRole = p.sex === "F" ? "mother" : "father";
 
   const matched = kits.some((k) => hasMatches(k));
+  const fetching = wt?.fetch?.state === "queued" || wt?.fetch?.state === "running";
+  const addParent = (role: "father" | "mother") => wt?.[`${role}_on_wikitree`]
+    ? <span className="muted">{role} is on WikiTree, not here yet</span>
+    : <Link className="muted" href={`/person/new?child=${w}&role=${role}`}>+ add {role}</Link>;
   const parentLink = (id: string) => {
     const q = known.get(id);
     const born = yearOf(q?.birth_date);
@@ -98,6 +106,18 @@ export default async function PersonPage({ params }: { params: Params }) {
               <dd>{p.sex === "M" ? "male" : p.sex === "F" ? "female" : <span className="muted">unknown</span>}</dd>
             </div>
           </dl>
+
+          {wt && (
+            <div className="wikitree-line">
+              {wt.fetched_at && <span className="muted small">Updated from WikiTree {formatMoment(wt.fetched_at)}</span>}
+              {wt.on && !fetching && (
+                <ActionForm action={fetchPerson} submit={wt.fetched_at ? "Refresh" : "Get from WikiTree"} busyLabel="Asking…">
+                  <input type="hidden" name="id" value={w} />
+                </ActionForm>
+              )}
+              <FetchNote job={wt.fetch} who={priv ? "them" : "them and their ancestors"} />
+            </div>
+          )}
 
           <div className="person-actions">
             <Link className="button" href={`/person/${w}/tree`}>Pedigree</Link>
@@ -214,11 +234,14 @@ export default async function PersonPage({ params }: { params: Params }) {
         <section className="panel">
           <h2 className="label-heading">Parents</h2>
           <ul>
-            <li>{p.father ? parentLink(p.father)
-              : <Link className="muted" href={`/person/new?child=${w}&role=father`}>+ add father</Link>}</li>
-            <li>{p.mother ? parentLink(p.mother)
-              : <Link className="muted" href={`/person/new?child=${w}&role=mother`}>+ add mother</Link>}</li>
+            <li>{p.father ? parentLink(p.father) : addParent("father")}</li>
+            <li>{p.mother ? parentLink(p.mother) : addParent("mother")}</li>
           </ul>
+          {wt?.on && !fetching && (wt.father_on_wikitree || wt.mother_on_wikitree) && (
+            <ActionForm action={fetchPerson} submit="Get four more generations" busyLabel="Asking…">
+              <input type="hidden" name="id" value={w} />
+            </ActionForm>
+          )}
         </section>
 
         <section className="panel">

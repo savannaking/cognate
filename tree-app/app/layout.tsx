@@ -28,6 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/" className="brand">Family Tree</Link>
               <Link href="/person/new">Add person</Link>
               <Link href="/dna">DNA tests</Link>
+              <Link href="/wikitree">WikiTree</Link>
               <Link href="/local">Local changes</Link>
             </nav>
             <form action="/" className="header-search">

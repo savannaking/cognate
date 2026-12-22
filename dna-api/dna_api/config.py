@@ -7,6 +7,8 @@ DNA_API_DATABASE_URL  if set, a libpq connection string for the tree database (n
 DNA_API_DB_CONTAINER  docker container of the tree database (default: cognate-db)
 DNA_API_DB_USER       (default: tree)
 DNA_API_DB_NAME       (default: tree)
+DNA_API_WIKITREE_URL  the WikiTree API that people who have died are fetched from
+                      (default https://api.wikitree.com/api.php; set but empty: nothing is fetched)
 """
 import os
 from dataclasses import dataclass, field
@@ -19,3 +21,5 @@ class Settings:
     db_container: str = field(default_factory=lambda: os.environ.get("DNA_API_DB_CONTAINER", "cognate-db"))
     db_user: str = field(default_factory=lambda: os.environ.get("DNA_API_DB_USER", "tree"))
     db_name: str = field(default_factory=lambda: os.environ.get("DNA_API_DB_NAME", "tree"))
+    wikitree_url: str = field(default_factory=lambda: os.environ.get(
+        "DNA_API_WIKITREE_URL", "https://api.wikitree.com/api.php"))

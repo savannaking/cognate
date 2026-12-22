@@ -68,8 +68,8 @@ async function readParent(f: FormData, role: "father" | "mother", added: string[
 }
 
 /** The parent with this ID, given a stand-in if they aren't here yet: a private row under their
- *  real WikiTree ID, with the surname that ID starts with. It holds their place until the
- *  WikiTree data here has them. */
+ *  real WikiTree ID, with the surname that ID starts with. It holds their place while
+ *  dna-api fetches the profile from WikiTree, which it does as soon as the row is there. */
 async function parentById(id: string, role: "father" | "mother", added: string[]): Promise<string> {
   const known = await getPerson(id);
   if (known) return known.wikitree_id;

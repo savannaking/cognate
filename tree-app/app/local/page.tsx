@@ -38,7 +38,7 @@ export default async function LocalChanges() {
           o.status, o.updated, o.note])} />
       )}
 
-      <h2>People who have died, waiting for the WikiTree data ({waiting.length})</h2>
+      <h2>People who have died, waiting for their WikiTree profile ({waiting.length})</h2>
       <PeopleList list={waiting} people={people} />
       <h2>Private people ({madeUp.length})</h2>
       <p className="help">Not on WikiTree; give them their real ID from their page once they have one.</p>

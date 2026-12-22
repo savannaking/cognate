@@ -7,7 +7,8 @@ once, in filename order. Liquibase records what it has applied, and when, in the
 
 `changes/0001_baseline.sql` is the starting schema; the files after it change it step by step.
 Some tables have no feature using them yet (`dna.tree_checks`, `dna.ancestor_categories`,
-`wikitree.import_run`).
+`wikitree.import_run`). A new table that refers to a person must be handled in
+`dna.merge_people` and `wikitree.move_person`.
 
 Liquibase runs in Docker (`cognate-liquibase:5.0.5`, built from the `Dockerfile` here the first
 time `lb.ps1` runs: Liquibase 5 no longer ships the Postgres driver), so Java isn't needed.

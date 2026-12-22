@@ -42,11 +42,17 @@ deletes your tree.
 4. From a tester's page: paint their matches on the chromosomes, reconstruct ancestors, and see
    which copy of a chromosome each segment sits on.
 
+## People from WikiTree
+
+Add someone who has died by their WikiTree ID, usually as a parent, and their public profile and
+four generations of their ancestors are copied here in the background. At the edge of what has
+been copied, a person's page offers four more generations. Everyone copied is refreshed once a
+day (after a day off, when cognate is next open), and the WikiTree page and each profile have a
+button to do it now. Biographies stay on WikiTree. Only the IDs being asked for, and the app's
+name, are sent to WikiTree: nothing about your private people or your DNA.
+
 ## What isn't here yet
 
-- **WikiTree data.** The tables for it are in the schema (`wikitree.person`, `marriage`,
-  `category`, `person_category`) and everything reads them, but nothing fills them yet, so a
-  new tree starts with only the people you add.
 - **Backups.** Nothing backs up the database for you.
 
 [ROADMAP.md](ROADMAP.md) lists what comes next.

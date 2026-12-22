@@ -21,7 +21,7 @@ export default async function EditParents({ params }: { params: Params }) {
       <p className="help">
         {priv
           ? "Leave a parent blank to remove them."
-          : "Make the change on WikiTree first. It is recorded here only until the WikiTree data has it, then the WikiTree data replaces it. A blank parent means the one WikiTree has."}
+          : "Make the change on WikiTree first. Then use Refresh on their page, or enter it here: it is kept only until the WikiTree data here has it. A blank parent means the one WikiTree has."}
       </p>
       <ActionForm action={setParents}>
         <input type="hidden" name="id" value={p.wikitree_id} />

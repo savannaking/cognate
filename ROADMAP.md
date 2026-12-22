@@ -2,9 +2,12 @@
 
 ## Before cognate is shared
 
-- [ ] **WikiTree fetching.** Get profiles from the WikiTree API as they are needed. Until then a
-  new install opens to an empty tree. First read WikiTree's app policies (Help:App_Policies)
-  and check that their login works with an app running on someone's own computer.
+- [x] **WikiTree fetching.** People who have died, and their ancestors, come from the WikiTree
+  API and are refreshed daily. It reads public profiles only, without signing in.
+- [ ] **Ask WikiTree about keeping copies.** Their app policies
+  (https://www.wikitree.com/wiki/Help:App_Policies) say external websites must not keep API data
+  after the user's session. cognate is a program on someone's own computer, not a website, but it
+  does keep copies, so ask in the WikiTree Apps group before sharing it.
 - [ ] **Backups.** People will enter family data that exists nowhere else, so they need a backup
   and a way to restore it that don't involve a terminal.
 - [ ] **Lock down the local API.** dna-api has no login and answers any `Host` header, so a
@@ -20,5 +23,4 @@
 
 ## Later
 
-- [ ] Sync with WikiTree, which stays the source of truth for people who have died.
 - [ ] Tree check: compare shared DNA with what the tree predicts.

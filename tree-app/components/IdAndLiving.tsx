@@ -27,7 +27,7 @@ export default function IdAndLiving({ defaultId = "", defaultLiving }: { default
       </label>
       <p className="help">
         {real
-          ? "Someone already on WikiTree: make changes about them on WikiTree. This record stands in for them until the WikiTree data here has them."
+          ? "Someone already on WikiTree: make changes about them on WikiTree. Their profile and four generations of their ancestors are copied here in the background."
           : "No WikiTree ID: a made-up ID like Surname-0001 is given, and the person stays private."}
       </p>
     </>

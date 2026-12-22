@@ -132,6 +132,38 @@ export function searchPeople(q: SearchQuery) {
   return api<Summary[]>("/people/search", { query: { ...q } });
 }
 
+/** One fetch from WikiTree (dna-api's FetchJob). */
+export interface FetchJob {
+  kind: "ancestors" | "refresh";
+  wikitree_id: string | null;
+  state: "queued" | "running" | "done" | "failed";
+  requested_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  not_before: string;
+  attempts: number;
+  total: number | null;
+  done: number;
+  added: number;
+  changed: number;
+  message: string | null;
+}
+export interface WikiTreeStatus {
+  on: boolean;
+  people: number;
+  refreshed_at: string | null;
+  next_refresh: string | null;
+  refresh: FetchJob | null;
+  fetches: FetchJob[];
+}
+export interface PersonWikiTree {
+  on: boolean;
+  fetched_at: string | null;
+  father_on_wikitree: boolean;
+  mother_on_wikitree: boolean;
+  fetch: FetchJob | null;
+}
+
 /** A made-up ID (Surname-0001): WikiTree never issues a number with a leading zero. */
 export const isPlaceholder = (id: string) => /-0\d*$/.test(id);
 export const WIKITREE_ID = /^[^\s*]+-\d+$/;

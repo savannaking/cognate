@@ -23,6 +23,14 @@ export function lifespan(birth: string | null | undefined, death: string | null 
   return "";
 }
 
+/** The same, without the day when it is today: "4:31 PM". */
+export function formatTime(t: string | null | undefined): string {
+  if (!t) return "";
+  const at = new Date(t);
+  return at.toDateString() === new Date().toDateString()
+    ? at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : formatMoment(t);
+}
+
 /** A timestamp from dna-api (a Postgres timestamptz) as a local date and time, for things
  *  that happened rather than things people did: "18 Dec 2026, 4:31 PM". Both the app and the
  *  database run on this machine, so local time is the right one. */
