@@ -1,8 +1,22 @@
 name: Store package
+# Builds the Microsoft Store package and tries it beside the ordinary version. It runs when something
+# that matters to that changes, or when started by hand. Nothing is sent to the Store.
 on:
   push:
-    branches: [claude/project-thread-qx80t7]
-    paths: [desktop/**, .github/workflows/store.yml]
+    branches: [main, claude/project-thread-qx80t7]
+    paths:
+      - .github/workflows/store.yml
+      - desktop/electron-builder*.yml
+      - desktop/build/appx/**
+      - desktop/scripts/**
+      - desktop/src/**
+      - desktop/test/store.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   store:
     runs-on: windows-latest
@@ -30,3 +44,7 @@ jobs:
         with:
           name: store-output
           path: desktop/test-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cognate-store
+          path: desktop/dist/cognate-store-*.appx

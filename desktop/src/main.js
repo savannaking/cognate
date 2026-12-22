@@ -3,6 +3,7 @@ const { app, BrowserWindow, Menu, dialog, shell, session } = require("electron")
 const fs = require("node:fs");
 const path = require("node:path");
 const { Backend, OldTreeError, payloadPaths } = require("./backend.js");
+const { moveTree, moveTreeBack } = require("./data-folder.js");
 const { isSignIn, openSignIn } = require("./sign-in.js");
 
 // In the person's own folder, and not in AppData: Windows gives a Store app a private copy of
@@ -10,19 +11,12 @@ const { isSignIn, openSignIn } = require("./sign-in.js");
 // and the ordinary one open the same tree. Not in Documents, which OneDrive may sync: a database
 // must not be synced while it is open.
 const dataDir = process.env.COGNATE_DATA_DIR || path.join(app.getPath("home"), "cognate-data");
-let moveError = null;
-if (!process.env.COGNATE_DATA_DIR && process.env.LOCALAPPDATA) {
-  // Up to 0.5.0 the tree was in AppData.
-  const before = path.join(process.env.LOCALAPPDATA, "cognate-data");
-  try {
-    if (fs.existsSync(path.join(before, "database")) && !fs.existsSync(dataDir)) fs.renameSync(before, dataDir);
-  } catch (e) {
-    moveError = new Error(`Your family tree couldn't be moved from ${before} to ${dataDir} (${e.code}). ` +
-      "Restart the computer and open cognate again. If that doesn't help, move the folder yourself.");
-  }
-}
-if (!moveError) fs.mkdirSync(dataDir, { recursive: true });
-if (!moveError) app.setPath("userData", path.join(dataDir, "window"));
+fs.mkdirSync(dataDir, { recursive: true });
+app.setPath("userData", path.join(dataDir, "window"));
+// Up to 0.6.0 the tree was in AppData.
+const before = process.env.COGNATE_DATA_DIR ? null : path.join(process.env.LOCALAPPDATA ?? app.getPath("appData"), "cognate-data");
+let moved = false;
+let moveBack = false;
 
 const escape = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const splash = (text) => "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><title>cognate</title>
@@ -44,10 +38,16 @@ const backend = new Backend({
 });
 
 function fail(e) {
+  // It goes back once everything has stopped: the version that can open it looks there.
+  if (e instanceof OldTreeError) moveBack = moved;
   if (closing || leaving) return;
-  if (e instanceof OldTreeError) dialog.showErrorBox("cognate can't open this family tree", `${e.message}\n\n${dataDir}`);
-  else dialog.showErrorBox("cognate had to stop",
-    `${e.message}\n\nYour family tree is still in ${dataDir}. Opening cognate again may be all it needs.`);
+  if (e instanceof OldTreeError) {
+    dialog.showErrorBox("cognate can't open this family tree", `${e.message}\n\n${moved ? before : dataDir}`);
+  } else {
+    const where = before && fs.existsSync(path.join(before, "database")) ? before : dataDir;
+    dialog.showErrorBox("cognate had to stop",
+      `${e.message}\n\nYour family tree is still in ${where}. Opening cognate again may be all it needs.`);
+  }
   app.quit();
 }
 
@@ -93,10 +93,7 @@ const menu = Menu.buildFromTemplate([
     { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
 ]);
 
-if (moveError) {
-  dialog.showErrorBox("cognate couldn't start", moveError.message);
-  app.exit(1);
-} else if (!app.requestSingleInstanceLock()) {
+if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
@@ -109,6 +106,7 @@ if (moveError) {
     closing = true;
     // Let a start that is under way finish or fail first, so nothing it starts is left behind.
     Promise.resolve(starting).catch(() => {}).then(() => backend.stop())
+      .then(() => { if (moveBack) moveTreeBack(before, dataDir); })
       .catch((e) => console.error(e)).finally(() => app.exit(0));
   });
   app.whenReady().then(async () => {
@@ -116,6 +114,11 @@ if (moveError) {
     session.defaultSession.setPermissionRequestHandler((_, permission, allow) =>
       allow(permission === "clipboard-sanitized-write"));
     openWindow();
+    try {
+      moved = before !== null && moveTree(before, dataDir);
+    } catch (e) {
+      throw new Error(`Your family tree couldn't be moved from ${before} (${e.code}). Restart the computer and try again.`);
+    }
     starting = backend.start();
     const url = await starting;
     if (closing) return;

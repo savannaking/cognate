@@ -8,12 +8,20 @@ changesets (`backend/migrate.py`, which reads the same files as Liquibase), then
 (`backend/serve.py`) and tree-app, and stops them all when the window closes. Everything
 listens on 127.0.0.1 only, on ports that are free at the time.
 
-The family tree is in `%LOCALAPPDATA%\cognate-data`, apart from the Docker setup's. Updating
+The family tree is in `cognate-data` in the person's own folder (`%USERPROFILE%`), apart from the Docker setup's.
+It was in `%LOCALAPPDATA%` up to 0.6.0, and is moved from there. A Store app gets a private copy of AppData that
+Windows deletes with the app, so the tree must not be in it. Updating
 and uninstalling leave it alone. `logs\` in there has what each program said in the latest start.
 `COGNATE_DATA_DIR` puts it somewhere else.
 
 To start over with an empty tree, close cognate and delete that folder: the tree in it is gone for
 good. A tree from before 0.6.0 can't be opened by later versions, which say so and leave it as it is.
+
+## Microsoft Store
+
+`electron-builder.store.yml` builds the same app as a Store package. `.github/workflows/store.yml` installs it
+next to the ordinary version and checks that both open one tree and that uninstalling leaves it
+(`test/store.mjs`). [`store/README.md`](store/README.md) has the listing and what is left to do.
 
 ## Build it
 

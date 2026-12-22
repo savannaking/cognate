@@ -97,9 +97,9 @@ await attempt("both at once: the second one gives way", async () => {
   assert.ok(!procs().includes("Programs"), procs());
   assert.equal(await person(p), 200); await b.close(); await close();
 });
-const goBack = () => { fs.renameSync(home, old); };
-await attempt("a tree from before 0.6 is moved by the ordinary version", () => { goBack(); return sameTree(openOrdinary); });
-await attempt("a tree from before 0.6 is moved by the Store version", () => { goBack(); return sameTree(openStore); });
+const goBack = () => { fs.rmSync(old, { recursive: true, force: true }); fs.renameSync(home, old); };
+await attempt("a tree in AppData is moved by the ordinary version", () => { goBack(); return sameTree(openOrdinary); });
+await attempt("a tree in AppData is moved by the Store version", () => { goBack(); return sameTree(openStore); });
 await attempt("and the ordinary version opens that", () => sameTree(openOrdinary));
 show();
 step("certification kit");
