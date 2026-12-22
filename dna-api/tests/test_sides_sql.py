@@ -1,4 +1,4 @@
-"""The segment-side cache (db/changes/0010_segment_sides.sql) written and read back through
+"""The segment-side cache (db/changes/0001_schema.sql) written and read back through
 tree.py's SQL, against a real, empty database built from the changesets. Skipped unless
 DNA_TEST_DATABASE_URL names one that may be written to freely (never the real tree database):
 each test runs in a transaction that is rolled back.

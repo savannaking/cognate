@@ -2,7 +2,7 @@
   "name": "cognate",
   "productName": "cognate",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A family tree and DNA workbench that runs on your own computer",
   "author": "The cognate authors",
   "license": "AGPL-3.0-or-later",
