@@ -7,7 +7,7 @@ import "./globals.css";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: { default: "Family Tree", template: "%s · Family Tree" },
+  title: { default: "Cognate", template: "%s · Cognate" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -25,7 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <div className="site-header-inner">
             <BackButton />
             <nav className="nav">
-              <Link href="/" className="brand">Family Tree</Link>
+              <Link href="/" className="brand">Cognate</Link>
               <Link href="/person/new">Add person</Link>
               <Link href="/dna">DNA tests</Link>
               <Link href="/local">Local changes</Link>
