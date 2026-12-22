@@ -94,6 +94,7 @@ try {
   step("close the window");
   execFileSync("taskkill", ["/IM", "cognate.exe"]);   // without /F: asks, like the X button
   await allGone();
+  assert.ok(!fs.existsSync(path.join(dataDir, "running.json")), "it closed down properly");
 
   step("uninstall: the family tree stays");
   const [, exe] = installed()[0].QuietUninstallString.match(/^"([^"]+)"/);
@@ -106,5 +107,7 @@ try {
   if (dir) console.error("running:", running());
   process.exitCode = 1;
 } finally {
-  if (fs.existsSync(path.join(dataDir, "logs"))) fs.cpSync(path.join(dataDir, "logs"), path.join(shots, "logs"), { recursive: true });
+  // File by file: on Windows, Node 22's cpSync crashes on a path with an accent in it.
+  const logs = path.join(dataDir, "logs");
+  for (const f of fs.existsSync(logs) ? fs.readdirSync(logs) : []) fs.copyFileSync(path.join(logs, f), path.join(shots, f));
 }
