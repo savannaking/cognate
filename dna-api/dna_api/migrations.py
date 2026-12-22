@@ -1,0 +1,90 @@
+"""Reads the changesets in db/changes and applies them: for the desktop app, which has no
+Liquibase (../desktop/backend/migrate.py), and for restoring a backup (backup.py), which builds
+the schema a backup was made with. It reads only the parts of Liquibase's SQL format that the files
+use; anything else in one stops with an error instead of being skipped.
+"""
+import hashlib
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+HEADER = "--liquibase formatted sql"
+CHANGESET = re.compile(r"^--changeset\s+(\S+:\S+)((?:\s+\w+:\S+)*)\s*$")
+SQL_CHECK = re.compile(r"^--precondition-sql-check\s+expectedResult:(\S+)\s+(.+)$")
+DIRECTIVE = re.compile(r"^--\s*(changeset|rollback|preconditions?\b|precondition-|property|include|validCheckSum|ignoreLines)", re.I)
+ATTRS = {"splitStatements:false", "stripComments:false"}
+
+
+class MigrationError(Exception):
+    pass
+
+
+@dataclass
+class Changeset:
+    id: str
+    lines: list[str] = field(default_factory=list)
+    checks: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def sql(self) -> str:
+        return "\n".join(self.lines).strip() + "\n"
+
+    @property
+    def checksum(self) -> str:
+        return hashlib.sha256(self.sql.encode()).hexdigest()
+
+
+def parse(text: str, name: str) -> list[Changeset]:
+    # Windows checkouts have CRLF line ends; the checksum must not depend on that.
+    lines = text.lstrip("\ufeff").replace("\r\n", "\n").split("\n")
+    if lines[0].strip() != HEADER:
+        raise MigrationError(f"{name} doesn't start with '{HEADER}'")
+    out: list[Changeset] = []
+    for n, line in enumerate(lines[1:], start=2):
+        if m := CHANGESET.match(line):
+            if unknown := set(m[2].split()) ^ ATTRS:
+                raise MigrationError(f"{name}:{n}: a changeset needs exactly {sorted(ATTRS)}, not {sorted(unknown)}")
+            out.append(Changeset(m[1]))
+        elif line.strip() == "--preconditions onFail:HALT" and out:
+            pass
+        elif (m := SQL_CHECK.match(line)) and out:
+            out[-1].checks.append((m[1], m[2]))
+        elif DIRECTIVE.match(line):
+            raise MigrationError(f"{name}:{n}: not supported by the desktop app: {line.strip()}")
+        elif out:
+            out[-1].lines.append(line)
+        elif line.strip() and not line.startswith("--"):
+            raise MigrationError(f"{name}:{n}: SQL before the first changeset")
+    if not out:
+        raise MigrationError(f"{name} has no changeset")
+    return out
+
+
+def load(folder: Path) -> list[Changeset]:
+    files = sorted(folder.glob("*.sql"))
+    if not files:
+        raise MigrationError(f"no changes in {folder}")
+    found = [c for f in files for c in parse(f.read_text(encoding="utf-8"), f.name)]
+    ids = [c.id for c in found]
+    if twice := {i for i in ids if ids.count(i) > 1}:
+        raise MigrationError(f"used by more than one changeset: {sorted(twice)}")
+    return found
+
+
+def pending(changes: list[Changeset], applied: dict[str, str]) -> list[Changeset]:
+    if newer := applied.keys() - {c.id for c in changes}:
+        raise MigrationError("This tree was last opened with a newer version of cognate. "
+                             f"Install that version again to open it. (Unknown here: {sorted(newer)})")
+    for c in changes:
+        if applied.get(c.id, c.checksum) != c.checksum:
+            raise MigrationError(f"{c.id} is not the change that was applied to this database")
+    return [c for c in changes if c.id not in applied]
+
+
+def apply(conn, c: Changeset) -> None:
+    """Run one changeset, in the caller's transaction."""
+    for expected, query in c.checks:
+        got = conn.execute(query).fetchone()
+        if got is None or str(got[0]) != expected:
+            raise MigrationError(f"{c.id}: expected {expected} from: {query}")
+    conn.execute(c.sql)

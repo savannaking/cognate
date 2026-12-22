@@ -55,6 +55,40 @@ export async function api<T>(
   return data as T;
 }
 
+/** Pass a browser's request on to dna-api, and its answer back, as they are: for files, which are
+ *  too big to hold as text. */
+export async function passOn(req: Request, path: string): Promise<Response> {
+  const problem = (status: number, title: string, detail: string) => Response.json({ title, detail }, { status });
+  let res: Response;
+  try {
+    res = await fetch(url(path, Object.fromEntries(new URL(req.url).searchParams)), {
+      method: req.method, body: req.body, cache: "no-store", duplex: "half",
+      headers: { accept: "application/json" },
+    } as RequestInit);
+  } catch {
+    return problem(503, "dna-api is not running", "cognate's own server didn't answer. Close cognate and open it again.");
+  }
+  const headers = new Headers({ "cache-control": "no-store" });
+  for (const h of ["content-type", "content-disposition"]) {
+    const v = res.headers.get(h);
+    if (v) headers.set(h, v);
+  }
+  return new Response(res.body, { status: res.status, headers });
+}
+
+export interface BackupCounts {
+  private_people: number;
+  wikitree_people: number;
+  kits: number;
+  matches: number;
+  segments: number;
+}
+export interface BackupStatus {
+  saved_at: string | null;
+  here: BackupCounts;
+  replaced: { replaced_at: string; counts: BackupCounts } | null;
+}
+
 export const yes = (v: string | undefined) => v === "yes";
 export const list = (v: string | undefined) => (v ? v.split(";").filter(Boolean) : []);
 

@@ -66,6 +66,7 @@ services:
               "--reload", "--reload-dir", "/work/dna-api/dna_api"]
     volumes:
       - ./dna-api:/work/dna-api
+      - ./db/changes:/work/db/changes:ro            # to restore a backup
     ports:
       - "127.0.0.1:${COGNATE_API_PORT:-8010}:8010"
     healthcheck:

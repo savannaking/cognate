@@ -165,7 +165,7 @@ class Backend {
     const server = await this.startDatabase(settings.databasePassword);
     const python = {
       PYTHONPATH: this.paths.pythonPath, PYTHONUTF8: "1", PYTHONNOUSERSITE: "1", PYTHONDONTWRITEBYTECODE: "1",
-      DNA_API_DATABASE_URL: server + "tree",
+      DNA_API_DATABASE_URL: server + "tree", DNA_API_CHANGES_DIR: this.paths.changes,
     };
     this.onStep("Getting everything ready");
     await this.run("migrate", this.paths.python, [this.paths.migrate, this.paths.changes],

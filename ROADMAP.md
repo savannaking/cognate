@@ -8,8 +8,7 @@
   (https://www.wikitree.com/wiki/Help:App_Policies) say external websites must not keep API data
   after the user's session. cognate is a program on someone's own computer, not a website, but it
   does keep copies, so ask in the WikiTree Apps group before sharing it.
-- [ ] **Backups.** People will enter family data that exists nowhere else, so they need a backup
-  and a way to restore it that don't involve a terminal.
+- [x] **Backups.** Save everything to one file, and restore it, from the app.
 - [ ] **Lock down the local API.** dna-api has no login and answers any `Host` header, so a
   malicious web page could reach it through the browser. Check the host and require a secret
   that only the app knows. The app's own pages need the same check.
@@ -25,4 +24,5 @@
 
 ## Later
 
+- [ ] Backups that happen by themselves, or go straight to cloud storage.
 - [ ] Tree check: compare shared DNA with what the tree predicts.

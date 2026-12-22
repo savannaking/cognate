@@ -9,9 +9,12 @@ DNA_API_DB_USER       (default: tree)
 DNA_API_DB_NAME       (default: tree)
 DNA_API_WIKITREE_URL  the WikiTree API that people who have died are fetched from
                       (default https://api.wikitree.com/api.php; set but empty: nothing is fetched)
+DNA_API_CHANGES_DIR   the folder with the database's changesets, which restoring a backup needs
+                      (default: db/changes beside dna-api)
 """
 import os
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -23,3 +26,5 @@ class Settings:
     db_name: str = field(default_factory=lambda: os.environ.get("DNA_API_DB_NAME", "tree"))
     wikitree_url: str = field(default_factory=lambda: os.environ.get(
         "DNA_API_WIKITREE_URL", "https://api.wikitree.com/api.php"))
+    changes_dir: Path = field(default_factory=lambda: Path(
+        os.environ.get("DNA_API_CHANGES_DIR") or Path(__file__).resolve().parents[2] / "db" / "changes"))

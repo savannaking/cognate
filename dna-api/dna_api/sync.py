@@ -17,6 +17,7 @@ waits and tries again, further apart each time.
 """
 import logging
 import threading
+from contextlib import contextmanager
 
 from .private import is_placeholder
 from .tree import Tree, TreeUnavailable
@@ -26,6 +27,11 @@ log = logging.getLogger(__name__)
 
 RETRY_MINUTES = (1, 5, 15, 60, 180)     # then it counts as failed, until somebody asks again
 LOOK_EVERY = 60                         # seconds between looks at whether something is due
+STOP_WITHIN = 45                        # seconds that paused() waits for a request to finish
+
+
+class StillFetching(Exception):
+    """WikiTree is taking its time to answer, so the thread can't be paused."""
 
 
 class Sync:
@@ -64,6 +70,25 @@ class Sync:
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
+
+    @contextmanager
+    def paused(self):
+        """Nothing is fetched or saved meanwhile. What was under way goes on afterwards, from the
+        queue as it then is."""
+        thread = self._thread
+        if thread:
+            self.stop()
+            thread.join(STOP_WITHIN)
+            if thread.is_alive():
+                self._stop.clear()
+                raise StillFetching()
+            self._thread = None
+        try:
+            yield
+        finally:
+            if thread:
+                self._stop.clear()
+                self.start()
 
     def _run(self) -> None:
         fresh = True

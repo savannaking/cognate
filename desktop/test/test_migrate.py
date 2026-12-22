@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "desktop" / "backend"))
-from migrate import Changeset, MigrationError, load, parse, pending  # noqa: E402
+sys.path[:0] = [str(ROOT / "dna-api"), str(ROOT / "desktop" / "backend")]
+from dna_api.migrations import Changeset, MigrationError, load, parse, pending  # noqa: E402
 
 HEAD = "--liquibase formatted sql\n"
 SET = "--changeset cognate:1 splitStatements:false stripComments:false\n"

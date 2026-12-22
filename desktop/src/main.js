@@ -57,6 +57,19 @@ function keepInside(contents) {
   contents.on("will-redirect", stay);
 }
 
+/** A backup counts as saved once its file is where the person wanted it, not when they cancel.
+ *  The page says so itself, as anything else it sends. */
+function noteBackups() {
+  session.defaultSession.on("will-download", (_, item) => {
+    if (!origin || item.getURL() !== `${origin}/api/backup/file`) return;
+    item.once("done", (_, state) => {
+      if (state !== "completed") return;
+      win?.webContents.executeJavaScript(`fetch("/api/backup/saved", { method: "POST" })
+        .then(() => window.dispatchEvent(new Event("cognate-backup-saved")))`).catch(() => {});
+    });
+  });
+}
+
 function openWindow() {
   win = new BrowserWindow({
     width: 1280, height: 860, title: "cognate",
@@ -99,6 +112,7 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(menu);
     session.defaultSession.setPermissionRequestHandler((_, permission, allow) =>
       allow(permission === "clipboard-sanitized-write"));
+    noteBackups();
     openWindow();
     starting = backend.start();
     const url = await starting;

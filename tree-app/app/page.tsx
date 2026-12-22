@@ -4,7 +4,7 @@ import ActionForm from "@/components/ActionForm";
 import ApiProblem from "@/components/ApiProblem";
 import FetchNote from "@/components/FetchNote";
 import PersonLink from "@/components/PersonLink";
-import { api, ApiError, searchPeople, WIKITREE_ID, type Summary, type WikiTreeStatus } from "@/lib/api";
+import { api, ApiError, searchPeople, WIKITREE_ID, type BackupStatus, type Summary, type WikiTreeStatus } from "@/lib/api";
 import { formatDate, formatTime } from "@/lib/dates";
 import { peopleCount } from "@/lib/people";
 import { refreshAll } from "./wikitree/actions";
@@ -38,6 +38,8 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
   const wt = count?.wikitree ? await api<WikiTreeStatus>("/wikitree").catch(() => null) : null;
   const refreshing = wt?.refresh?.state === "queued" || wt?.refresh?.state === "running";
 
+  const backup = count ? await api<BackupStatus>("/backup").catch(() => null) : null;
+
   const empty = count !== null && count.wikitree + count.private === 0;
 
   return (
@@ -53,6 +55,7 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
           </p>
           <p className="help">On WikiTree already? Sign in, and your ancestors come from there, with the
             living relatives whose profiles you can see.</p>
+          <p className="help">Used cognate before? <Link href="/backup#restore">Restore a backup</Link></p>
         </section>
       )}
       {empty ? <h2>Search</h2> : <h1>Search</h1>}
@@ -79,6 +82,12 @@ export default async function Home({ searchParams }: { searchParams: SP }) {
         <p className="muted small">
           {`${count.wikitree.toLocaleString()} people from WikiTree and ${count.private.toLocaleString()} private.`}
           {" "}<Link href="/changes">Recent changes</Link>
+        </p>
+      )}
+      {backup && !empty && (
+        <p className="muted small">
+          {backup.saved_at ? `Last backup saved ${formatTime(backup.saved_at)}.` : "You haven\u2019t saved a backup yet."}
+          {" "}<Link href="/backup">Save a backup</Link>
         </p>
       )}
       {wt?.on && (
