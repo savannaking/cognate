@@ -3,7 +3,8 @@ name: Windows app
 # on the Releases page yet, it is put there, as a pre-release.
 on:
   push:
-    branches: [desktop]
+    branches: [main]
+    paths: [desktop/**, dna-api/**, tree-app/**, db/changes/**, .github/workflows/desktop.yml]
   workflow_dispatch:
 permissions:
   contents: write

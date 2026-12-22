@@ -13,7 +13,8 @@
 
 ## Installer
 
-- [ ] Windows desktop app, with no Docker to install.
+- [x] Windows desktop app, with no Docker to install ([desktop](desktop)).
+- [ ] An icon of its own.
 - [ ] Publish it without the "Windows protected your PC" warning (Microsoft Store).
 - [ ] Mac version (needs an Apple Developer membership and someone with a Mac to test it).
 

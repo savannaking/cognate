@@ -22,7 +22,7 @@ npm run assemble     # collects Postgres, Python, dna-api and the built tree-app
 npm run dist         # dist\cognate-setup-<version>.exe
 ```
 
-GitHub does this for every push to the `desktop` branch (`.github/workflows/desktop.yml`), then
+GitHub does this for every push to `main` that changes the app (`.github/workflows/desktop.yml`), then
 installs, uses, updates and removes the result (`test/windows.mjs`). A new
 `version` in `package.json` also puts the installer on the Releases page.
 
