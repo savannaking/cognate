@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import BackButton from "@/components/BackButton";
+import ReloadButton from "@/components/ReloadButton";
 import "./globals.css";
 
 // Every page shows live data from dna-api and the database: render on each request.
@@ -23,7 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <header className="site-header">
           <div className="site-header-inner">
-            <BackButton />
+            <div className="page-buttons"><BackButton /><ReloadButton /></div>
             <nav className="nav">
               <Link href="/" className="brand">Cognate</Link>
               <Link href="/person/new">Add person</Link>

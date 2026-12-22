@@ -71,6 +71,7 @@ h3 { font-size: 1.3rem; }
 .site-header .nav a:not(.brand):hover { color: var(--accent-hover); }
 .back { min-height: 40px; padding: 0 12px; border-radius: 8px; background: none; color: var(--text-2); border-color: var(--border);
   font-size: 14px; font-weight: 400; }
+.page-buttons { display: flex; gap: 8px; }
 .back:hover { background: var(--accent-soft); color: var(--ink); }
 .back:disabled { background: none; color: var(--muted); }
 .brand { font-family: var(--serif); font-size: 22px; font-weight: 600; color: var(--ink); margin-right: 8px; }
