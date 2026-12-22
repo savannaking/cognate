@@ -23,8 +23,8 @@ npm run dist         # dist\cognate-setup-<version>.exe
 ```
 
 GitHub does this for every push to the `desktop` branch (`.github/workflows/desktop.yml`), then
-installs, uses, updates and removes the result (`test/windows.mjs`). A tag like `desktop-v0.1.0`
-puts the installer on the Releases page.
+installs, uses, updates and removes the result (`test/windows.mjs`). A new
+`version` in `package.json` also puts the installer on the Releases page.
 
 `npm test` runs `src/backend.js` on its own, also on Linux and Mac; `test/backend.test.mjs`
 says what it needs. `python -m pytest test` checks `migrate.py`.

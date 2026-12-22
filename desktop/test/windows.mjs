@@ -91,7 +91,7 @@ try {
   url = await address();
   assert.ok(await hasTester(url));
 
-  step("close the window");
+  step("close the window the moment it opens");
   execFileSync("taskkill", ["/IM", "cognate.exe"]);   // without /F: asks, like the X button
   await allGone();
   assert.ok(!fs.existsSync(path.join(dataDir, "running.json")), "it closed down properly");
@@ -105,6 +105,7 @@ try {
 } catch (e) {
   console.error(e);
   if (dir) console.error("running:", running());
+  console.error("windows:", ps("Get-Process | Where-Object MainWindowTitle | ForEach-Object { $_.Name + ': ' + $_.MainWindowTitle }"));
   process.exitCode = 1;
 } finally {
   // File by file: on Windows, Node 22's cpSync crashes on a path with an accent in it.

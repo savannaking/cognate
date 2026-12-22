@@ -20,6 +20,7 @@ h1{font:600 40px Georgia,serif;color:light-dark(#2F5D50,#8FC1B0);margin:0}</styl
 let win = null;
 let origin = null;
 let closing = false;
+let leaving = false;   // the person closed the window: whatever that interrupts isn't a failure
 
 const backend = new Backend({
   paths: payloadPaths(path.join(process.resourcesPath, "payload")),
@@ -30,7 +31,7 @@ const backend = new Backend({
 });
 
 function fail(e) {
-  if (closing) return;
+  if (closing || leaving) return;
   dialog.showErrorBox("cognate had to stop",
     `${e.message}\n\nYour family tree is still in ${dataDir}. Opening cognate again may be all it needs.`);
   app.quit();
@@ -56,6 +57,7 @@ function openWindow() {
     width: 1280, height: 860, title: "cognate",
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
+  win.on("close", () => { leaving = true; });
   win.on("closed", () => { win = null; });
   win.loadURL(splash("Starting")).catch(() => {});
 }

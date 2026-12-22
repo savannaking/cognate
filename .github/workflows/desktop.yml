@@ -1,10 +1,9 @@
 name: Windows app
-# Builds the Windows installer and tries it out. A tag like desktop-v0.1.0 also puts it on the
-# Releases page, as a pre-release.
+# Builds the Windows installer and tries it out. If desktop/package.json has a version that isn't
+# on the Releases page yet, it is put there, as a pre-release.
 on:
   push:
     branches: [desktop]
-    tags: ["desktop-v*"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -45,10 +44,11 @@ jobs:
         with:
           name: cognate-setup
           path: desktop/dist/cognate-setup-*.exe
-      - name: Put it on the Releases page
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Put a new version on the Releases page
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" dist/cognate-setup-*.exe test-output/*.png --prerelease --title "$GITHUB_REF_NAME"
-          --notes "Early Windows build for testing. It isn't signed, so Windows asks before running it. There are no backups yet."
+        run: |
+          tag="desktop-v$(node -p "require('./package.json').version")"
+          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is already there"; exit 0; fi
+          gh release create "$tag" dist/cognate-setup-*.exe test-output/*.png --target "$GITHUB_SHA" --prerelease --title "cognate for Windows, ${tag#desktop-v}" \
+            --notes "Early Windows build for testing. It isn't signed, so Windows asks before running it. There are no backups yet."
