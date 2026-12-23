@@ -3,13 +3,14 @@ name: Store package
 # that matters to that changes, or when started by hand. Nothing is sent to the Store.
 on:
   push:
-    branches: [main]
+    branches: [main, claude/project-thread-qx80t7]
     paths:
       - .github/workflows/store.yml
       - desktop/electron-builder*.yml
       - desktop/build/appx/**
       - desktop/scripts/**
       - desktop/src/**
+      - desktop/backend/in_package.py
       - desktop/test/store.mjs
   workflow_dispatch:
 permissions:

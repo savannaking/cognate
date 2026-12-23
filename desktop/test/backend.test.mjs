@@ -25,12 +25,12 @@ async function leftOver(pids) {
   return pids.filter(alive);
 }
 
-for (const storeApp of [false, true]) test(`starts, stops, and starts again on the same tree${storeApp ? ", as a Store app" : ""}`, { skip }, async () => {
+test("starts, stops, and starts again on the same tree", { skip }, async () => {
   const dataDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cognate-")), "Zoë Test");
   fs.mkdirSync(dataDir);
   const postmaster = () => Number(fs.readFileSync(path.join(dataDir, "database/postmaster.pid"), "utf8").split("\n")[0]);
 
-  const first = new Backend({ paths, dataDir, storeApp });
+  const first = new Backend({ paths, dataDir });
   const url = await first.start();
   const cookie = `${WINDOW_COOKIE}=${first.windowSecret}`;
   for (const page of ["", "dna", "person/new", "relationships", "wikitree"]) {
@@ -42,11 +42,11 @@ for (const storeApp of [false, true]) test(`starts, stops, and starts again on t
   assert.deepEqual(await leftOver(pids), [], "nothing is left running");
 
   // As after a crash: the database is still running when the next start comes.
-  const crashed = new Backend({ paths, dataDir, storeApp });
+  const crashed = new Backend({ paths, dataDir });
   await crashed.start();
   const orphan = postmaster();
   crashed.children.forEach((c) => c.kill("SIGKILL"));
-  const next = new Backend({ paths, dataDir, storeApp });
+  const next = new Backend({ paths, dataDir });
   assert.equal(await next.start(), url, "keeps its address");
   assert.deepEqual(await leftOver([orphan]), []);
   assert.equal(fs.readFileSync(next.log("migrate"), "utf8"), "", "nothing left to apply");

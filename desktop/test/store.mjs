@@ -1,7 +1,7 @@
 // Installs the Store package and the ordinary installer on one computer, and checks that both open
 // the same tree and neither can take it away. Only for a throwaway Windows computer: see
 // .github/workflows/store.yml, which signs the package with a certificate made up there and runs this
-// as someone who isn't an administrator (as people are, and Postgres insists on).
+// as someone who isn't an administrator, as most people are.
 //   node test/store.mjs <cognate-store.appx> <cognate-setup.exe>
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
