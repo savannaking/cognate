@@ -26,6 +26,7 @@ const list = (json) => (json ? [JSON.parse(json)].flat() : []);
 const installed = () => list(ps(`Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* |
   Where-Object DisplayName -like 'cognate*' | Select-Object DisplayName, DisplayVersion, UninstallString, QuietUninstallString | ConvertTo-Json`));
 let dir;
+let app;
 const running = () => list(ps(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '${dir}\\*' } |
   Select-Object ProcessId, Name | ConvertTo-Json`));
 
@@ -58,7 +59,7 @@ try {
 
   step("first start, and add a person");
   let began = Date.now();
-  const app = await _electron.launch({ executablePath: path.join(dir, "cognate.exe"), env, timeout: 60_000 });
+  app = await _electron.launch({ executablePath: path.join(dir, "cognate.exe"), env, timeout: 60_000 });
   const page = await app.firstWindow();
   await page.waitForURL(/^http:\/\/127\.0\.0\.1/, { timeout: 180_000 });
   console.log(`open after ${((Date.now() - began) / 1000).toFixed(1)} s`);
@@ -78,6 +79,8 @@ try {
   // As the person would in Windows' own Save As window, which a test can't use.
   await app.evaluate(({ session }, to) => session.defaultSession.on("will-download", (_, item) => item.setSavePath(to)), saved);
   await page.getByRole("link", { name: "Backup", exact: true }).click();
+  // The start page has the same words and a link called the same: wait for the Backup page itself.
+  await page.getByRole("heading", { name: "Backup", exact: true }).waitFor();
   await page.getByText("You haven\u2019t saved a backup yet.").waitFor();
   await page.getByRole("link", { name: "Save a backup" }).click();
   await page.getByText(/^Last saved /).waitFor({ timeout: 30_000 });
@@ -147,6 +150,8 @@ try {
   if (dir) console.error("running:", running());
   console.error("windows:", ps("Get-Process | Where-Object MainWindowTitle | ForEach-Object { $_.Name + ': ' + $_.MainWindowTitle }"));
   process.exitCode = 1;
+  // Left open, it would keep this program from ending.
+  await Promise.race([app?.close().catch(() => {}), sleep(30_000)]);
 } finally {
   // File by file: on Windows, Node 22's cpSync crashes on a path with an accent in it.
   const logs = path.join(dataDir, "logs");
