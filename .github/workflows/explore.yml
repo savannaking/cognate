@@ -46,7 +46,7 @@ jobs:
           icacls $t /grant 'Users:(OI)(CI)F' | Out-Null
           Copy-Item (Get-Item dist\*.appx).FullName $t\cognate.appx
           Copy-Item (Get-Item dist\*.exe).FullName $t\setup.exe
-          Copy-Item test\probe.py $t
+          Copy-Item test\probe.py, backend\in_package.py $t
           New-Item -ItemType Directory $t\node_modules | Out-Null
           Copy-Item -Recurse node_modules\playwright-core $t\node_modules
           Set-Content $t\run.ps1 @'

@@ -18,24 +18,25 @@ try:
     run("python through cmd", f'cmd.exe /c ""{sys.executable}" -V"')
     run("identity through cmd", 'cmd.exe /c "whoami /groups"')
     run("initdb -V", [initdb, "-V"])
-    d = r"C:\cognate-test\p1"
-    run("initdb", [initdb, "-D", d, "-U", "tree", "-A", "trust", "-E", "UTF8", "--locale=C"], {"PG_RESTRICT_EXEC": "1"})
-    run("python starts python starts postgres", [sys.executable, "-c", f"import subprocess;print(subprocess.run([r'{postgres}','-V'],capture_output=True))"])
-    # the same Postgres, outside the package
-    copy = r"C:\cognate-test\pgcopy"
-    shutil.copytree(os.path.dirname(pg), copy)
-    run("initdb from a copy", [copy + r"\bin\initdb.exe", "-D", r"C:\cognate-test\p2", "-U", "tree", "-A", "trust", "-E", "UTF8", "--locale=C"])
-    if os.path.exists(r"C:\cognate-test\p2\PG_VERSION"):
-        log = open(r"C:\cognate-test\server.log", "w")
-        p = subprocess.Popen([postgres, "-D", r"C:\cognate-test\p2", "-p", "5598"], stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=0x08000000)
-        time.sleep(6)
+    ip = [sys.executable, r"C:\cognate-test\in_package.py"]
+    run("wrapped: postgres -V through cmd", ip + [os.environ["COMSPEC"], "/c", postgres, "-V"])
+    d = r"C:\cognate-test\Zo\u00eb p1"
+    args = ["-D", d, "-U", "tree", "-A", "trust", "-E", "UTF8", "--locale=C"]
+    run("wrapped initdb", ip + [initdb] + args)
+    if not os.path.exists(d + r"\PG_VERSION"):
+        run("wrapped initdb, unrestricted", ip + [initdb] + args, {"PG_RESTRICT_EXEC": "1"})
+    slog = r"C:\cognate-test\s.log"
+    pg_ctl = os.path.join(pg, "pg_ctl.exe")
+    with open(r"C:\cognate-test\ctl.log", "w") as f:
+        r = subprocess.run(ip + [pg_ctl, "start", "-w", "-t", "20", "-D", d, "-l", slog, "-o", "-p 5597"], stdout=f, stderr=f, stdin=subprocess.DEVNULL)
+    say("## wrapped pg_ctl start ->", r.returncode, open(r"C:\cognate-test\ctl.log").read(), open(slog).read()[-900:] if os.path.exists(slog) else "no log")
+    def query(port):
         try:
             import psycopg
-            say("query", psycopg.connect("postgresql://tree@127.0.0.1:5598/postgres").execute("select version()").fetchone())
+            say("query", psycopg.connect(f"postgresql://tree@127.0.0.1:{port}/postgres").execute("select version()").fetchone())
         except Exception as e: say("query FAILED", repr(e))
-        say("server", p.poll(), open(r"C:\cognate-test\server.log").read()[-1500:])
-        run("pg_ctl stop", [os.path.join(pg, "pg_ctl.exe"), "stop", "-w", "-t", "20", "-m", "fast", "-D", r"C:\cognate-test\p2"])
-        run("pg_ctl start", [os.path.join(pg, "pg_ctl.exe"), "start", "-w", "-t", "15", "-D", r"C:\cognate-test\p2", "-l", r"C:\cognate-test\s2.log", "-o", "-p 5597"])
-        say(open(r"C:\cognate-test\s2.log").read()[-800:] if os.path.exists(r"C:\cognate-test\s2.log") else "no log")
+    query(5597)
+    run("stop, not wrapped", [pg_ctl, "stop", "-w", "-t", "20", "-m", "fast", "-D", d])
+    run("status, not wrapped", [pg_ctl, "status", "-D", d])
 except Exception: say(traceback.format_exc())
 say("END"); out.close()
