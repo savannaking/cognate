@@ -3,14 +3,20 @@ const { app, BrowserWindow, Menu, dialog, shell, session } = require("electron")
 const fs = require("node:fs");
 const path = require("node:path");
 const { Backend, OldTreeError, WINDOW_COOKIE, payloadPaths } = require("./backend.js");
+const { moveTree, moveTreeBack } = require("./data-folder.js");
 const { isSignIn, openSignIn } = require("./sign-in.js");
 
-// %LOCALAPPDATA%\cognate-data: not the roaming profile (a database must not be synced between
-// computers), and not the install folder (which every update replaces).
-const base = process.env.LOCALAPPDATA ?? app.getPath("appData");
-const dataDir = process.env.COGNATE_DATA_DIR || path.join(base, "cognate-data");
+// In the person's own folder, and not in AppData: Windows gives a Store app a private copy of
+// AppData and deletes it with the app, and the tree must outlive both. Out here the Store version
+// and the ordinary one open the same tree. Not in Documents, which OneDrive may sync: a database
+// must not be synced while it is open.
+const dataDir = process.env.COGNATE_DATA_DIR || path.join(app.getPath("home"), "cognate-data");
 fs.mkdirSync(dataDir, { recursive: true });
 app.setPath("userData", path.join(dataDir, "window"));
+// Up to 0.8.0 the tree was in AppData.
+const before = process.env.COGNATE_DATA_DIR ? null : path.join(process.env.LOCALAPPDATA ?? app.getPath("appData"), "cognate-data");
+let moved = false;
+let moveBack = false;
 
 const escape = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const splash = (text) => "data:text/html;charset=utf-8," + encodeURIComponent(`<!doctype html><title>cognate</title>
@@ -26,16 +32,23 @@ let leaving = false;   // the person closed the window: whatever that interrupts
 const backend = new Backend({
   paths: payloadPaths(path.join(process.resourcesPath, "payload")),
   dataDir,
+  storeApp: process.windowsStore === true,
   nodeEnv: { ELECTRON_RUN_AS_NODE: "1" },
   onStep: (text) => { if (win && !origin) win.loadURL(splash(text)).catch(() => {}); },
   onExit: (name, log) => fail(new Error(`Part of cognate (${name}) stopped. Its log is ${log}`)),
 });
 
 function fail(e) {
+  // It goes back once everything has stopped: the version that can open it looks there.
+  if (e instanceof OldTreeError) moveBack = moved;
   if (closing || leaving) return;
-  if (e instanceof OldTreeError) dialog.showErrorBox("cognate can't open this family tree", `${e.message}\n\n${dataDir}`);
-  else dialog.showErrorBox("cognate had to stop",
-    `${e.message}\n\nYour family tree is still in ${dataDir}. Opening cognate again may be all it needs.`);
+  if (e instanceof OldTreeError) {
+    dialog.showErrorBox("cognate can't open this family tree", `${e.message}\n\n${moved ? before : dataDir}`);
+  } else {
+    const where = before && fs.existsSync(path.join(before, "database")) ? before : dataDir;
+    dialog.showErrorBox("cognate had to stop",
+      `${e.message}\n\nYour family tree is still in ${where}. Opening cognate again may be all it needs.`);
+  }
   app.quit();
 }
 
@@ -107,6 +120,7 @@ if (!app.requestSingleInstanceLock()) {
     closing = true;
     // Let a start that is under way finish or fail first, so nothing it starts is left behind.
     Promise.resolve(starting).catch(() => {}).then(() => backend.stop())
+      .then(() => { if (moveBack) moveTreeBack(before, dataDir); })
       .catch((e) => console.error(e)).finally(() => app.exit(0));
   });
   app.whenReady().then(async () => {
@@ -115,6 +129,11 @@ if (!app.requestSingleInstanceLock()) {
       allow(permission === "clipboard-sanitized-write"));
     noteBackups();
     openWindow();
+    try {
+      moved = before !== null && moveTree(before, dataDir);
+    } catch (e) {
+      throw new Error(`Your family tree couldn't be moved from ${before} (${e.code}). Restart the computer and try again.`);
+    }
     starting = backend.start();
     const url = await starting;
     if (closing) return;

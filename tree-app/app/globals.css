@@ -19,8 +19,8 @@
   --male: #3b6ea5;
   --female: #a54b6e;
   --error: #b3261e;
-  --serif: Newsreader, Georgia, "Times New Roman", serif;
-  --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --serif: var(--font-newsreader), Georgia, "Times New Roman", serif;
+  --sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --radius-card: 16px;
   --radius-control: 10px;
   --control-h: 44px;

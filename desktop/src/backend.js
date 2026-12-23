@@ -27,6 +27,7 @@ function payloadPaths(payload) {
     pythonPath: path.join(payload, "dna-api"),
     migrate: path.join(payload, "backend", "migrate.py"),
     serve: path.join(payload, "backend", "serve.py"),
+    inPackage: path.join(payload, "backend", "in_package.py"),
     changes: path.join(payload, "changes"),
     app: path.join(payload, "tree-app", "server.js"),
     pgMajor: PG_MAJOR,
@@ -43,9 +44,11 @@ function freePort(preferred) {
 }
 
 class Backend {
-  /** node: the program (and its environment) that runs tree-app's server. */
-  constructor({ paths, dataDir, node = process.execPath, nodeEnv = {}, onExit = () => {}, onStep = () => {} }) {
-    Object.assign(this, { paths, dataDir, node, nodeEnv, onExit, onStep });
+  /** node: the program (and its environment) that runs tree-app's server.
+   *  storeApp: installed from the Microsoft Store, where Postgres's programs need help to start
+   *  each other (backend/in_package.py). */
+  constructor({ paths, dataDir, storeApp = false, node = process.execPath, nodeEnv = {}, onExit = () => {}, onStep = () => {} }) {
+    Object.assign(this, { paths, dataDir, storeApp, node, nodeEnv, onExit, onStep });
     this.db = path.join(dataDir, "database");
     this.logs = path.join(dataDir, "logs");
     this.children = [];
@@ -88,8 +91,15 @@ class Backend {
     }
   }
 
+  /** Runs one of Postgres's own programs. */
+  postgres(name, program, args, opts) {
+    const exe = path.join(this.paths.pgBin, program + EXE);
+    return this.storeApp ? this.run(name, this.paths.python, [this.paths.inPackage, exe, ...args], opts)
+      : this.run(name, exe, args, opts);
+  }
+
   pgCtl(name, args, opts) {
-    return this.run(name, path.join(this.paths.pgBin, "pg_ctl" + EXE), args, opts);
+    return this.postgres(name, "pg_ctl", args, opts);
   }
 
   async startDatabase(password) {
@@ -102,7 +112,7 @@ class Backend {
       fs.rmSync(fresh, { recursive: true, force: true });
       fs.writeFileSync(pw, password, { mode: 0o600 });
       try {
-        await this.run("initdb", path.join(this.paths.pgBin, "initdb" + EXE), [
+        await this.postgres("initdb", "initdb", [
           "-D", fresh, "-U", "tree", "--pwfile", pw, "--auth=scram-sha-256", "--encoding=UTF8",
           // Names sort the same on every computer, whatever its language.
           "--locale=C", "--locale-provider=icu", "--icu-locale=und",

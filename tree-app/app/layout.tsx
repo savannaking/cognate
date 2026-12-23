@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Inter, Newsreader } from "next/font/google";
 import Link from "next/link";
 import BackButton from "@/components/BackButton";
 import LastChange from "@/components/LastChange";
@@ -9,6 +10,10 @@ import "./globals.css";
 // Every page shows live data from dna-api and the database: render on each request.
 export const dynamic = "force-dynamic";
 
+// Downloaded when the app is built and served from here, so opening cognate asks Google for nothing.
+const newsreader = Newsreader({ subsets: ["latin", "latin-ext"], axes: ["opsz"], variable: "--font-newsreader" });
+const inter = Inter({ subsets: ["latin", "latin-ext"], variable: "--font-inter" });
+
 export const metadata: Metadata = {
   title: { default: "Cognate", template: "%s · Cognate" },
 };
@@ -17,14 +22,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // without it the page still works, and says itself when dna-api is down
   const [last] = await api<Change[]>("/changes", { query: { limit: 1 } }).catch(() => []);
   return (
-    <html lang="en">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
-        <link rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Inter:wght@400;500;600&display=swap" />
-      </head>
+    <html lang="en" className={`${newsreader.variable} ${inter.variable}`}>
       <body>
         <header className="site-header">
           <div className="site-header-inner">

@@ -97,4 +97,14 @@ const npm = (...args) => run("npm", args, { cwd: app, shell: true, env: { ...pro
 npm("ci");
 npm("run", "build");
 copy(path.join(app, ".next", "standalone"), path.join(payload, "tree-app"));
+// Next links to some packages from .next/node_modules, and cpSync leaves those as links to this
+// computer's folders. A Store package can't hold links, so put the packages themselves there.
+const linked = path.join(payload, "tree-app", ".next", "node_modules");
+for (const f of fs.existsSync(linked) ? fs.readdirSync(linked) : []) {
+  const link = path.join(linked, f);
+  if (!fs.lstatSync(link).isSymbolicLink()) continue;
+  const target = fs.realpathSync(link);
+  fs.unlinkSync(link);
+  copy(target, link);
+}
 copy(path.join(app, ".next", "static"), path.join(payload, "tree-app", ".next", "static"));
