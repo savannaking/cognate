@@ -43,9 +43,13 @@ function freePort(preferred) {
 }
 
 class Backend {
-  /** node: the program (and its environment) that runs tree-app's server. */
-  constructor({ paths, dataDir, node = process.execPath, nodeEnv = {}, onExit = () => {}, onStep = () => {} }) {
-    Object.assign(this, { paths, dataDir, node, nodeEnv, onExit, onStep });
+  /** node: the program (and its environment) that runs tree-app's server.
+   *  storeApp: installed from the Microsoft Store. initdb and pg_ctl start Postgres with fewer rights
+   *  than they have themselves, and Windows doesn't let a program with such reduced rights start others
+   *  from a Store package ("Access is denied"). So there Postgres is started without that step, which
+   *  it accepts from anyone who isn't running as administrator. */
+  constructor({ paths, dataDir, storeApp = false, node = process.execPath, nodeEnv = {}, onExit = () => {}, onStep = () => {} }) {
+    Object.assign(this, { paths, dataDir, storeApp, node, nodeEnv, onExit, onStep });
     this.db = path.join(dataDir, "database");
     this.logs = path.join(dataDir, "logs");
     this.children = [];
@@ -106,7 +110,7 @@ class Backend {
           "-D", fresh, "-U", "tree", "--pwfile", pw, "--auth=scram-sha-256", "--encoding=UTF8",
           // Names sort the same on every computer, whatever its language.
           "--locale=C", "--locale-provider=icu", "--icu-locale=und",
-        ]);
+        ], this.storeApp ? { env: { PG_RESTRICT_EXEC: "1" } } : {});     // says that step has been done
       } finally {
         fs.rmSync(pw, { force: true });
       }
@@ -123,10 +127,42 @@ class Backend {
     this.onStep("Opening your family tree");
     const port = await freePort();
     fs.rmSync(this.log("postgres"), { force: true });
-    await this.pgCtl("postgres-start", ["start", "-w", "-t", "120", "-D", this.db, "-l", this.log("postgres"),
-      "-o", `-p ${port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=`]);
+    const options = ["-p", String(port), "-c", "listen_addresses=127.0.0.1", "-c", "unix_socket_directories="];
+    if (this.storeApp) await this.startPostgres(options);
+    else {
+      await this.pgCtl("postgres-start", ["start", "-w", "-t", "120", "-D", this.db, "-l", this.log("postgres"),
+        "-o", options.join(" ")]);
+    }
     this.databaseRunning = true;
     return `postgresql://tree:${password}@127.0.0.1:${port}/`;
+  }
+
+  /** What `pg_ctl start -w` does, without taking rights away first. */
+  async startPostgres(options) {
+    const out = fs.openSync(this.log("postgres"), "w");
+    const child = spawn(path.join(this.paths.pgBin, "postgres" + EXE), ["-D", this.db, ...options],
+      { stdio: ["ignore", out, out], windowsHide: true });
+    fs.closeSync(out);
+    let gone = null;
+    child.once("error", (e) => { gone = e.message; });
+    child.once("exit", (code) => { gone ??= `stopped (${code})`; });
+    const until = Date.now() + 120_000;
+    // Postgres writes its state on line 8 of this file, and its process ID on line 1.
+    const ready = () => {
+      try {
+        const lines = fs.readFileSync(path.join(this.db, "postmaster.pid"), "utf8").split("\n");
+        return Number(lines[0]) === child.pid && lines[7]?.trim() === "ready";
+      } catch { return false; }
+    };
+    while (!ready()) {
+      const log = () => fs.readFileSync(this.log("postgres"), "utf8").trim().slice(-2000);
+      if (gone && /administrative permissions/.test(log())) {
+        throw new StartError("cognate from the Microsoft Store can't run as administrator. Open it the normal way.");
+      }
+      if (gone) throw new StartError(`postgres ${gone}.\n\n${log()}`);
+      if (Date.now() > until) { child.kill(); throw new StartError(`postgres didn't start. Its log is ${this.log("postgres")}`); }
+      await new Promise((r) => setTimeout(r, 100));
+    }
   }
 
   async stopDatabase() {

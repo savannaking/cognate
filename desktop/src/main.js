@@ -32,6 +32,7 @@ let leaving = false;   // the person closed the window: whatever that interrupts
 const backend = new Backend({
   paths: payloadPaths(path.join(process.resourcesPath, "payload")),
   dataDir,
+  storeApp: process.windowsStore === true,
   nodeEnv: { ELECTRON_RUN_AS_NODE: "1" },
   onStep: (text) => { if (win && !origin) win.loadURL(splash(text)).catch(() => {}); },
   onExit: (name, log) => fail(new Error(`Part of cognate (${name}) stopped. Its log is ${log}`)),
