@@ -1,0 +1,66 @@
+name: Explore
+on:
+  push:
+    branches: [claude/project-thread-qx80t7]
+    paths: [.github/workflows/explore.yml, desktop/test/store.mjs]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: desktop/dist
+          run-id: 51205309952
+          github-token: ${{ github.token }}
+      - name: Sign the package with a made-up certificate
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $c = New-SelfSignedCertificate -Type Custom -Subject 'CN=cognate-test' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          Export-Certificate -Cert $c -FilePath test.cer | Out-Null
+          Import-Certificate -FilePath test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          $signtool = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName | Select-Object -Last 1).FullName
+          & $signtool sign /fd SHA256 /sha1 $c.Thumbprint (Get-Item dist\*.appx).FullName
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install, use and remove both, as someone who isn't an administrator
+        shell: powershell
+        run: |
+          $t = 'C:\cognate-test'
+          New-Item -ItemType Directory $t | Out-Null
+          icacls $t /grant 'Users:(OI)(CI)F' | Out-Null
+          Copy-Item (Get-Item dist\*.appx).FullName $t\cognate.appx
+          Copy-Item (Get-Item dist\*.exe).FullName $t\setup.exe
+          Copy-Item test\store.mjs $t
+          New-Item -ItemType Directory $t\node_modules | Out-Null
+          Copy-Item -Recurse node_modules\playwright-core $t\node_modules
+          $node = (Get-Command node).Source
+          Set-Content $t\run.cmd "@echo off`r`nset CI=true`r`ncd /d $t`r`n`"$node`" store.mjs cognate.appx setup.exe > out.txt 2>&1`r`necho %ERRORLEVEL%> code.txt" -Encoding ascii
+          $password = ConvertTo-SecureString ('Tr-' + [guid]::NewGuid()) -AsPlainText -Force
+          New-LocalUser ordinary -Password $password | Out-Null
+          Add-LocalGroupMember Users ordinary
+          $who = New-Object pscredential "$env:COMPUTERNAME\ordinary", $password
+          Start-Process cmd.exe -Credential $who -LoadUserProfile -WorkingDirectory $t -ArgumentList "/c $t\run.cmd"
+          for ($i = 0; $i -lt 780 -and -not (Test-Path $t\code.txt); $i++) { Start-Sleep 1 }
+          Get-Content $t\out.txt -Encoding utf8
+          if (-not (Test-Path $t\code.txt) -or (Get-Content $t\code.txt).Trim() -ne '0') { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-output
+          path: C:\cognate-test\test-output

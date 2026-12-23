@@ -16,23 +16,31 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ps = (script) => execFileSync("powershell", ["-NoProfile", "-Command", "$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';" + script], { encoding: "utf8", timeout: 90_000 }).trim();
 const step = (s) => console.log(`\n== ${s}`);
 const shots = path.resolve("test-output"); fs.mkdirSync(shots, { recursive: true });
-const attempt = async (what, f) => { try { console.log(what, "->", await f()); } catch (e) { process.exitCode = 1; console.log(what, "FAILED", String(e.stderr || e.stack || e).slice(0, 1500)); } };
+const attempt = async (what, f) => { try { console.log(what, "->", await f()); } catch (e) { console.log(what, "FAILED", String(e.stderr || e.stack || e).slice(0, 1500)); await close(); process.exit(1); } };
 let family;
 const procs = () => ps(`(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -match 'cognate' } | ForEach-Object { $_.Name + ' ' + $_.ExecutablePath }) -join [Environment]::NewLine`);
 const places = () => ({ home: path.join(process.env.USERPROFILE, "cognate-data"), plain: path.join(local, "cognate-data"), private: path.join(local, "Packages", family, "LocalCache", "Local", "cognate-data") });
 const show = () => { for (const [k, d] of Object.entries(places())) console.log(k, d, fs.existsSync(d) ? fs.readdirSync(d).join(" ") + " | db: " + (fs.existsSync(path.join(d, "database")) ? fs.readdirSync(path.join(d, "database")).join(" ") : "-") : "absent"); };
 async function windowOf(port) {
-  for (let i = 0; i < 200; i++) {
+  const until = Date.now() + 100_000;
+  let why;
+  while (Date.now() < until) {
     try {
-      const b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 5000 });
+      const b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 10_000 });
       const p = b.contexts()[0].pages().find((x) => /^http:\/\/127/.test(x.url()));
       if (p) return [b, p];
+      why = "pages: " + b.contexts()[0].pages().map((x) => x.url().slice(0, 60));
       await b.close();
-    } catch { /* not yet */ }
-    await sleep(500);
+    } catch (e) { why = String(e).slice(0, 600); }
+    await sleep(1000);
   }
-  for (const d of Object.values(places())) { const l = path.join(d, "logs"); if (fs.existsSync(l)) for (const f of fs.readdirSync(l)) console.log("--", f, fs.readFileSync(path.join(l, f), "utf8").slice(-1500)); }
-  throw new Error("no window. " + ps("(Get-Process | ? MainWindowTitle | % { $_.Name + ': ' + $_.MainWindowTitle }) -join '; '"));
+  for (const d of Object.values(places())) {
+    const l = path.join(d, "logs");
+    for (const f of fs.existsSync(l) ? fs.readdirSync(l) : []) console.log("--", f, fs.readFileSync(path.join(l, f), "utf8").slice(-1500));
+  }
+  try { console.log((await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(5000) })).text()).slice(0, 1500)); } catch (e) { console.log(String(e.cause ?? e)); }
+  console.log(procs());
+  throw new Error(`No window. ${why}\n` + ps("(Get-Process | ? MainWindowTitle | % { $_.Name + ': ' + $_.MainWindowTitle }) -join '; '"));
 }
 const close = async () => { try { execFileSync("taskkill", ["/IM", "cognate.exe"]); } catch { /* */ } for (let i = 0; i < 60 && procs(); i++) await sleep(1000); console.log("left:", procs() || "nothing"); };
 const addMe = async (p, name) => {
