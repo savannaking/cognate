@@ -2,7 +2,7 @@ name: Explore
 on:
   push:
     branches: [claude/project-thread-qx80t7]
-    paths: [.github/workflows/explore.yml, desktop/test/store.mjs]
+    paths: [.github/workflows/explore.yml, desktop/test/probe.py]
 permissions:
   contents: read
   actions: read
@@ -46,17 +46,24 @@ jobs:
           icacls $t /grant 'Users:(OI)(CI)F' | Out-Null
           Copy-Item (Get-Item dist\*.appx).FullName $t\cognate.appx
           Copy-Item (Get-Item dist\*.exe).FullName $t\setup.exe
-          Copy-Item test\store.mjs $t
+          Copy-Item test\probe.py $t
           New-Item -ItemType Directory $t\node_modules | Out-Null
           Copy-Item -Recurse node_modules\playwright-core $t\node_modules
-          $node = (Get-Command node).Source
-          Set-Content $t\run.cmd "@echo off`r`nset CI=true`r`ncd /d $t`r`n`"$node`" store.mjs cognate.appx setup.exe > out.txt 2>&1`r`necho %ERRORLEVEL%> code.txt" -Encoding ascii
+          Set-Content $t\run.ps1 @'
+          Add-AppxPackage C:\cognate-test\cognate.appx
+          $p = Get-AppxPackage cognate.placeholder
+          Invoke-CommandInDesktopPackage -PackageFamilyName $p.PackageFamilyName -AppId cognate -Command "$($p.InstallLocation)\app\resources\payload\python\python.exe" -Args 'C:\cognate-test\probe.py'
+          for ($i = 0; $i -lt 200; $i++) { Start-Sleep 1; if ((Test-Path C:\cognate-test\probe.txt) -and (Select-String -Quiet '^END' C:\cognate-test\probe.txt)) { break } }
+          Get-Content C:\cognate-test\probe.txt
+          '@
+          Set-Content $t\run.cmd "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File $t\run.ps1 > $t\out.txt 2>&1`r`necho 0> $t\code.txt" -Encoding ascii
           $password = ConvertTo-SecureString ('Tr-' + [guid]::NewGuid()) -AsPlainText -Force
           New-LocalUser ordinary -Password $password | Out-Null
           Add-LocalGroupMember Users ordinary
           $who = New-Object pscredential "$env:COMPUTERNAME\ordinary", $password
           Start-Process cmd.exe -Credential $who -LoadUserProfile -WorkingDirectory $t -ArgumentList "/c $t\run.cmd"
-          for ($i = 0; $i -lt 780 -and -not (Test-Path $t\code.txt); $i++) { Start-Sleep 1 }
+          for ($i = 0; $i -lt 330 -and -not (Test-Path $t\code.txt); $i++) { Start-Sleep 1 }
+          "== install the package"
           Get-Content $t\out.txt -Encoding utf8
           if (-not (Test-Path $t\code.txt) -or (Get-Content $t\code.txt).Trim() -ne '0') { exit 1 }
       - uses: actions/upload-artifact@v4
