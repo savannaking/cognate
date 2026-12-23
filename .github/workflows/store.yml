@@ -3,7 +3,7 @@ name: Store package
 # that matters to that changes, or when started by hand. Nothing is sent to the Store.
 on:
   push:
-    branches: [main, claude/project-thread-qx80t7]
+    branches: [main]
     paths:
       - .github/workflows/store.yml
       - desktop/electron-builder*.yml
