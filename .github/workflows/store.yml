@@ -3,7 +3,7 @@ name: Store package
 # that matters to that changes, or when started by hand. Nothing is sent to the Store.
 on:
   push:
-    branches: [main, claude/project-thread-qx80t7]
+    branches: [main]
     paths:
       - .github/workflows/store.yml
       - desktop/electron-builder*.yml
@@ -88,7 +88,7 @@ jobs:
           New-Item -ItemType Directory $t\node_modules | Out-Null
           Copy-Item -Recurse node_modules\playwright-core $t\node_modules
           $node = (Get-Command node).Source
-          Set-Content $t\run.cmd "@echo off`r`nset CI=true`r`ncd /d $t`r`n`"$node`" store.mjs cognate.appx setup.exe > out.txt 2>&1`r`necho %ERRORLEVEL%> code.txt" -Encoding ascii
+          Set-Content $t\run.cmd "@echo off`r`nset CI=true`r`ncd /d $t`r`n`"$node`" store.mjs cognate.appx setup.exe > out.txt 2>&1`r`n(echo %ERRORLEVEL%)> code.txt" -Encoding ascii
           $password = ConvertTo-SecureString ('Tr-' + [guid]::NewGuid()) -AsPlainText -Force
           New-LocalUser ordinary -Password $password | Out-Null
           Add-LocalGroupMember Users ordinary

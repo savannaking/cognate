@@ -1,12 +1,12 @@
 # Microsoft Store submission
 
 What goes into Partner Center, page by page. Drafted 2026-12-22 against Store Policies 7.20 and App
-Developer Agreement 8.10. Nothing has been submitted.
+Developer Agreement 8.10. Nothing has been submitted. Microsoft's certification kit passes the package
+(23 December 2026); its one optional complaint is that cognate starts other programs, which it has to.
 
 ## Before submitting
 
 - [ ] WikiTree has answered about keeping copies ([ROADMAP](../../ROADMAP.md)).
-- [ ] Backups are in.
 - [ ] The repository is public: the listing and the AGPL both promise the source code.
 - [ ] The app has a link to its source code and license.
 - [ ] `version` in `package.json` is 1.0.0 or higher. The Store refuses packages starting with 0.
@@ -73,6 +73,7 @@ each other or share content in the app; no location; it fetches public profiles 
 - Chromosome painter
 - Reconstructed ancestors, from the segments their descendants share
 - Undo for changes to people and kits, for 90 days
+- Save everything to one backup file, and restore it
 - Works on your own computer, without an account
 
 **Search terms:** genealogy, family tree, DNA matches, chromosome painter, WikiTree

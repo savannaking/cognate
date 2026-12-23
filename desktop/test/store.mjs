@@ -42,7 +42,7 @@ async function windowOf(port) {
   console.log(procs());
   throw new Error(`No window. ${why}\n` + ps("(Get-Process | ? MainWindowTitle | % { $_.Name + ': ' + $_.MainWindowTitle }) -join '; '"));
 }
-const close = async () => { try { execFileSync("taskkill", ["/IM", "cognate.exe"]); } catch { /* */ } for (let i = 0; i < 60 && procs(); i++) await sleep(1000); console.log("left:", procs() || "nothing"); };
+const close = async () => { try { execFileSync("taskkill", ["/IM", "cognate.exe"], { stdio: "ignore" }); } catch { /* */ } for (let i = 0; i < 60 && procs(); i++) await sleep(1000); console.log("left:", procs() || "nothing"); };
 const addMe = async (p, name) => {
   await p.getByRole("link", { name: "Add yourself" }).click();
   await p.getByLabel("Given names").fill("Zoë"); await p.getByLabel("Surname at birth").fill(name);

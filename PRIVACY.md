@@ -18,6 +18,9 @@ There are no accounts with us, no advertising, no analytics, no crash reports an
 have no server for any of this to go to. The folder isn't encrypted by cognate, so anyone who can
 use your Windows account can open it.
 
+A backup file has everything in it too. cognate saves one only when you ask, where you choose, and it
+isn't encrypted either. If you put it in an online drive, that service's own policy applies.
+
 ## What cognate sends
 
 cognate contacts one outside service, [WikiTree](https://www.wikitree.com), and only when you ask
