@@ -23,7 +23,7 @@ isn't encrypted either. If you put it in an online drive, that service's own pol
 
 ## What cognate sends
 
-cognate contacts one outside service, [WikiTree](https://www.wikitree.com), and only when you ask
+cognate contacts [WikiTree](https://www.wikitree.com) only when you ask
 it to fetch or refresh people, or to finish a fetch you started earlier. It sends the WikiTree IDs
 being asked for and the name "cognate". Like any website, WikiTree also sees your internet address.
 It is never sent your private people or your DNA data.
@@ -33,6 +33,11 @@ doesn't see it. The login is kept in memory until cognate closes. While you are 
 can copy living relatives' profiles that WikiTree lets you read, with their names, dates and
 parents. What WikiTree does with your visit is covered by
 [WikiTree's privacy policy](https://www.wikitree.com/about/privacy.html).
+
+Unless you got it from the Microsoft Store, cognate also asks [GitHub](https://github.com), where its
+versions are published, for a newer one each time it opens, and downloads it if there is one. GitHub
+sees your internet address, like any website, and nothing about you or your tree is sent.
+[GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement) covers that.
 
 Links to other websites open in your browser, and those websites have policies of their own.
 

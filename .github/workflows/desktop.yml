@@ -1,6 +1,6 @@
 name: Windows app
 # Builds the Windows installer and tries it out. If desktop/package.json has a version that isn't
-# on the Releases page yet, it is put there, as a pre-release.
+# on the Releases page yet, it is put there, and installed copies update to it (desktop/src/updates.js).
 on:
   push:
     branches: [main]
@@ -52,5 +52,5 @@ jobs:
         run: |
           tag="desktop-v$(node -p "require('./package.json').version")"
           if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is already there"; exit 0; fi
-          gh release create "$tag" dist/cognate-setup-*.exe test-output/*.png --target "$GITHUB_SHA" --prerelease --title "cognate for Windows, ${tag#desktop-v}" \
+          gh release create "$tag" dist/cognate-setup-*.exe dist/cognate-setup-*.exe.blockmap dist/latest.yml test-output/*.png --target "$GITHUB_SHA" --latest --title "cognate for Windows, ${tag#desktop-v}" \
             --notes "Early Windows build for testing. It isn't signed, so Windows asks before running it."

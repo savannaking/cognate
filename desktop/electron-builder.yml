@@ -17,6 +17,11 @@ win:
   icon: build/icon.ico
   # Not signed yet: Windows shows "Windows protected your PC" on a downloaded copy.
   target: nsis
+# Where the app looks for new versions (src/updates.js): the newest release that isn't a pre-release.
+publish:
+  provider: generic
+  url: https://github.com/savannaking/cognate/releases/latest/download
+  useMultipleRangeRequest: false   # GitHub's downloads can't do it
 nsis:
   # Installs for the current user only, so nobody needs an administrator password.
   oneClick: true

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { _electron } from "playwright-core";
@@ -17,7 +18,19 @@ fs.mkdirSync(shots, { recursive: true });
 const dataDir = path.join(os.tmpdir(), "Zoë Test", "cognate-data");
 // Nothing here may call the real WikiTree.
 const wikitree = await fakeWikiTree();
-const env = { ...process.env, COGNATE_DATA_DIR: dataDir, DNA_API_WIKITREE_URL: wikitree.url };
+// Stands in for the Releases page. It has nothing on it until `released` is true.
+let released = false;
+const asked = [];
+const releases = http.createServer((req, res) => {
+  asked.push(req);
+  const file = path.join(path.dirname(newer), path.basename(new URL(req.url, "http://x").pathname));
+  if (!released || !fs.existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { "content-length": fs.statSync(file).size });
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise((r) => releases.listen(0, "127.0.0.1", r));
+const env = { ...process.env, COGNATE_DATA_DIR: dataDir, DNA_API_WIKITREE_URL: wikitree.url,
+  COGNATE_UPDATE_URL: `http://127.0.0.1:${releases.address().port}` };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const step = (s) => console.log(`\n== ${s}`);
 
@@ -108,6 +121,56 @@ try {
   await app.close();
   await allGone();
 
+  step("a new version is downloaded, and installed when cognate is closed");
+  released = true;
+  const version = () => installed()[0]?.DisplayVersion;
+  const updated = () => until("the update", () => /\.999$/.test(version() ?? "")
+    && !ps("(Get-Process cognate-setup* -ErrorAction SilentlyContinue).Id") && fs.existsSync(path.join(dir, "cognate.exe")));
+  /** Opens cognate and answers its question about the update with this button. */
+  const answer = async (button) => {
+    app = await _electron.launch({ executablePath: path.join(dir, "cognate.exe"), env, timeout: 60_000 });
+    await app.evaluate(({ dialog }, wanted) => {
+      dialog.showMessageBox = async (_, question) => {
+        globalThis.question = question;
+        return { response: question.buttons.indexOf(wanted) };
+      };
+    }, button);
+    if (button === "Restart now") return;
+    const question = await until("the question", () => app.evaluate(() => globalThis.question));
+    console.log(question.message, question.buttons);
+    assert.equal(question.message, "cognate 99.0.999 is ready to install");
+    assert.equal(question.buttons[question.defaultId], "When I close cognate");
+  };
+  await answer("When I close cognate");
+  assert.ok(!/\.999$/.test(version()), "not before it is closed");
+  await app.close();
+  await updated();
+  await allGone();
+  assert.equal(installed().length, 1);
+  assert.ok(asked.length && asked.every((r) => r.headers["x-user-staging-id"] === "none"));
+  launch();
+  assert.ok(await hasTester(await address()));
+  execFileSync("taskkill", ["/IM", "cognate.exe"]);
+  await allGone();
+
+  step("a new version is installed at once, and opens");
+  const older = async () => {
+    execFileSync(setup, ["/S"]);
+    await until("the older version", () => !/\.999$/.test(version() ?? ".999"));
+    for (const p of running()) try { process.kill(p.ProcessId); } catch { /* already gone */ }
+    await allGone();
+  };
+  await older();
+  await answer("Restart now");
+  await updated();
+  // Windows opens it afresh, without this test's settings, so on a tree in the usual place.
+  const usual = path.join(os.homedir(), "cognate-data", "running.json");
+  await until("the new version to open", () => [usual, path.join(dataDir, "running.json")].some((f) => fs.existsSync(f)));
+  execFileSync("taskkill", ["/IM", "cognate.exe"]);
+  await allGone();
+  await older();
+  released = false;
+
   step("start again: the person is still there");
   began = Date.now();
   launch();
@@ -153,6 +216,8 @@ try {
   // Left open, it would keep this program from ending.
   await Promise.race([app?.close().catch(() => {}), sleep(30_000)]);
 } finally {
+  releases.closeAllConnections();
+  releases.close();
   // File by file: on Windows, Node 22's cpSync crashes on a path with an accent in it.
   const logs = path.join(dataDir, "logs");
   for (const f of fs.existsSync(logs) ? fs.readdirSync(logs) : []) fs.copyFileSync(path.join(logs, f), path.join(shots, f));

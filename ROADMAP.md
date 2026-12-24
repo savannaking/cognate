@@ -18,6 +18,7 @@
 
 - [x] Windows desktop app, with no Docker to install ([desktop](desktop)).
 - [x] An icon of its own.
+- [x] Updates itself: asks to install a new version when there is one.
 - [ ] Publish it without the "Windows protected your PC" warning, in the Microsoft Store.
   What is ready and what is left is in [desktop/store](desktop/store/README.md).
 - [ ] Mac version (needs an Apple Developer membership and someone with a Mac to test it).

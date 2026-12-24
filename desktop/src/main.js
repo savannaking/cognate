@@ -5,6 +5,7 @@ const path = require("node:path");
 const { Backend, OldTreeError, WINDOW_COOKIE, payloadPaths } = require("./backend.js");
 const { moveTree, moveTreeBack } = require("./data-folder.js");
 const { isSignIn, openSignIn } = require("./sign-in.js");
+const { Updates } = require("./updates.js");
 
 // In the person's own folder, and not in AppData: Windows gives a Store app a private copy of
 // AppData and deletes it with the app, and the tree must outlive both. Out here the Store version
@@ -95,7 +96,53 @@ function openWindow() {
   win.loadURL(splash("Starting")).catch(() => {});
 }
 
-const menu = Menu.buildFromTemplate([
+/** Null in the Store version, which the Store updates. COGNATE_UPDATE_URL is for the tests. */
+function startUpdates() {
+  if (process.windowsStore) return null;
+  const file = path.join(dataDir, "logs", "updates.log");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "");
+  return new Updates({
+    updater: require("electron-updater").autoUpdater,
+    url: process.env.COGNATE_UPDATE_URL,
+    log: (text) => fs.appendFile(file, `${new Date().toISOString()} ${text}\n`, () => {}),
+    onReady: askToUpdate,
+  });
+}
+let updates = null;
+let reopen = false;   // after installing the update
+
+async function askToUpdate() {
+  if (!win || closing || leaving) return;
+  const { response } = await dialog.showMessageBox(win, {
+    type: "info", title: "cognate", noLink: true,
+    message: `cognate ${updates.ready} is ready to install`,
+    detail: "Restarting takes about a minute, and anything typed but not saved is lost. "
+      + "Otherwise it is installed when you close cognate.",
+    // It can appear while someone is typing, so Enter and Esc must not restart.
+    buttons: ["Restart now", "When I close cognate"], defaultId: 1, cancelId: 1,
+  });
+  if (response !== 0 || !win || closing || leaving) return;
+  reopen = true;
+  win.loadURL(splash("Closing, to install the new version")).catch(() => {});
+  app.quit();
+}
+
+/** The menu's "Check for updates", which answers whatever comes of it. */
+async function checkForUpdates() {
+  if (updates.ready) return askToUpdate();
+  const say = (message, detail) => win && dialog.showMessageBox(win, { type: "info", title: "cognate", message, detail });
+  let version;
+  try {
+    version = await updates.look();
+  } catch {
+    return say("cognate couldn't check for a new version", "Check your internet connection and try again.");
+  }
+  if (!version) return say("You have the newest version", `cognate ${app.getVersion()}`);
+  if (!updates.ready) return say(`cognate ${version} is being downloaded`, "You can go on working. cognate asks when it is ready to install.");
+}
+
+const menu = () => Menu.buildFromTemplate([
   { label: "File", submenu: [
     { label: "Open data folder", click: () => shell.openPath(dataDir) },
     { type: "separator" }, { role: "quit" }] },
@@ -105,6 +152,9 @@ const menu = Menu.buildFromTemplate([
     { label: "Forward", accelerator: "Alt+Right", click: () => win?.webContents.navigationHistory.goForward() },
     { role: "reload" }, { type: "separator" },
     { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { role: "togglefullscreen" }] },
+  { label: "Help", submenu: [
+    ...(updates ? [{ label: "Check for updates", click: checkForUpdates }, { type: "separator" }] : []),
+    { label: `Version ${app.getVersion()}`, enabled: false }] },
 ]);
 
 if (!app.requestSingleInstanceLock()) {
@@ -121,10 +171,13 @@ if (!app.requestSingleInstanceLock()) {
     // Let a start that is under way finish or fail first, so nothing it starts is left behind.
     Promise.resolve(starting).catch(() => {}).then(() => backend.stop())
       .then(() => { if (moveBack) moveTreeBack(before, dataDir); })
+      // Last, and only if everything stopped: the installer replaces the programs that were running.
+      .then(() => { if (updates?.ready) updates.install({ reopen }); })
       .catch((e) => console.error(e)).finally(() => app.exit(0));
   });
   app.whenReady().then(async () => {
-    Menu.setApplicationMenu(menu);
+    updates = startUpdates();
+    Menu.setApplicationMenu(menu());
     session.defaultSession.setPermissionRequestHandler((_, permission, allow) =>
       allow(permission === "clipboard-sanitized-write"));
     noteBackups();
@@ -143,5 +196,7 @@ if (!app.requestSingleInstanceLock()) {
       path: "/", httpOnly: true, sameSite: "strict" });
     await win?.loadURL(url);
     win?.webContents.navigationHistory.clear();   // Back must not lead to the "Starting" page
+    // Offline, or GitHub can't be reached: the next start tries again.
+    updates?.look().catch(() => {});
   }).catch(fail);
 }
