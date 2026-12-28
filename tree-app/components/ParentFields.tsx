@@ -41,12 +41,11 @@ export function ParentChoice({ role, current, removeLabel = "Remove" }: {
   );
 }
 
-/** One parent: first whether they are living. A living parent becomes a new private person (or
- *  is one already here); one who has died is given by their WikiTree ID. The fields are named
+/** One parent: someone already in the tree, whatever kind of ID they have, or else someone new. A
+ *  living one becomes a new private person; one who has died is given by their WikiTree ID. The fields are named
  *  <role>_status, <role>_given_names and so on; readParent in app/person/actions.ts reads them. */
 export default function ParentFields({ role, required = false }: { role: ParentRole; required?: boolean }) {
   const [status, setStatus] = useState("");
-  const [here, setHere] = useState(false);
   const label = role === "father" ? "Father" : "Mother";
 
   const option = (value: string, text: string) => (
@@ -61,12 +60,21 @@ export default function ParentFields({ role, required = false }: { role: ParentR
     <div className="parent-fields" role="group" aria-label={label}>
       <h3>{label}</h3>
       <div className="parent-status">
+        {option("here", "Already in this tree")}
         {option("living", "Living")}
         {option("died", "Has died")}
         {!required && option("", "Add later")}
       </div>
 
-      {status === "living" && !here && (
+      {status === "here" && (
+        <>
+          <PersonPicker name={`${role}_id`} label={`${label}'s ID in this tree`} placeholder="e.g. Sample-0001" required />
+          <p className="help">
+            Search for their name, or enter their ID. Made-up IDs like Sample-0001 work too.
+          </p>
+        </>
+      )}
+      {status === "living" && (
         <>
           <div className="edit-grid">
             <label>Given names<input name={`${role}_given_names`} required /></label>
@@ -75,16 +83,7 @@ export default function ParentFields({ role, required = false }: { role: ParentR
             <label>WikiTree ID, if they have one<input name={`${role}_wikitree_id`} placeholder="e.g. Sample-412" /></label>
           </div>
           <p className="help">
-            They are added as a private person, only on this computer, also when they have a WikiTree ID.{" "}
-            <button type="button" className="link" onClick={() => setHere(true)}>Already in this tree?</button>
-          </p>
-        </>
-      )}
-      {status === "living" && here && (
-        <>
-          <PersonPicker name={`${role}_id`} label={`${label}'s ID in this tree`} required />
-          <p className="help">
-            <button type="button" className="link" onClick={() => setHere(false)}>Add someone new instead</button>
+            They are added as a new private person, only on this computer, also when they have a WikiTree ID.
           </p>
         </>
       )}

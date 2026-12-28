@@ -54,9 +54,13 @@ const cleanId = (s: string) => {
 };
 
 const REAL_ID = /^[^\s*]+-[1-9]\d*$/;   // a made-up ID's number starts with 0
+const MADE_UP_ID = /^[^\s*]+-0\d*$/;
 
 const notAnId = (role: Role, id: string) =>
   new ApiError(400, "Not a WikiTree ID", `The ${role}'s WikiTree ID should look like Sample-412, not "${id}".`);
+
+const notHere = (role: Role, id: string) =>
+  new ApiError(404, `The ${role} isn't in this tree`, `Nobody here has the ID ${id}.`);
 
 async function addPrivate(query: Record<string, string>) {
   const [row] = await api<{ wikitree_id: string }[]>("/tree-private", { method: "POST", query });
@@ -69,17 +73,21 @@ async function readParent(f: FormData, role: Role, added: string[]): Promise<str
   const status = text(f, `${role}_status`);
   const sex = role === "father" ? "M" : "F";
   const id = cleanId(text(f, `${role}_id`));
-  if (status === "living" && !id) {
+  if (status === "here") {
+    const known = await getPerson(id);
+    if (!known) throw notHere(role, id);
+    return known.wikitree_id;
+  }
+  if (status === "living") {
     // Someone living can have a WikiTree profile. The ID is all that is used of it: what is
     // entered here stays, and dna-api fetches only people who have died.
     const wikitreeId = cleanId(text(f, `${role}_wikitree_id`));
     if (wikitreeId) {
-      if (!REAL_ID.test(wikitreeId)) throw notAnId(role, wikitreeId);
+      // an ID that is here already, made up or not, means that person, not a second one
       const known = await getPerson(wikitreeId);
-      if (known) {
-        throw new ApiError(409, `The ${role} is already in this tree`,
-          `${known.wikitree_id} is here already. Choose "Already in this tree?" and enter that ID.`);
-      }
+      if (known) return known.wikitree_id;
+      if (MADE_UP_ID.test(wikitreeId)) throw notHere(role, wikitreeId);
+      if (!REAL_ID.test(wikitreeId)) throw notAnId(role, wikitreeId);
     }
     const made = await addPrivate({
       wikitree_id: wikitreeId, given_names: text(f, `${role}_given_names`), last_name_birth: text(f, `${role}_last_name_birth`),
@@ -87,11 +95,6 @@ async function readParent(f: FormData, role: Role, added: string[]): Promise<str
     });
     added.push(made);
     return made;
-  }
-  if (status === "living") {
-    const known = await getPerson(id);
-    if (!known) throw new ApiError(404, `The ${role} isn't in this tree`, `Nobody here has the ID ${id}.`);
-    return known.wikitree_id;
   }
   return status === "died" ? parentById(id, role, added) : cleanId(text(f, role));
 }
