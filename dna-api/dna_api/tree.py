@@ -135,6 +135,19 @@ DELETE_OVERRIDE_SQL = (
     "WHERE o.person_id IN (SELECT x.id FROM wikitree.person x WHERE x.wikitree_id = {wikitree_id}) "
     "OR o.wikitree_id = {wikitree_id} RETURNING o.wikitree_id")
 
+# Notes on someone in the WikiTree data (wikitree.person_notes). A private person's are on their own row.
+SET_NOTES_SQL = """
+INSERT INTO wikitree.person_notes (person_id, notes)
+SELECT p.id, {notes} FROM wikitree.person p
+WHERE p.id = (SELECT min(x.id) FROM wikitree.person x WHERE x.wikitree_id = {wikitree_id})
+ON CONFLICT (person_id) DO UPDATE SET notes = excluded.notes
+RETURNING person_id
+"""
+
+DELETE_NOTES_SQL = (
+    "DELETE FROM wikitree.person_notes WHERE person_id IN "
+    "(SELECT x.id FROM wikitree.person x WHERE x.wikitree_id = {wikitree_id}) RETURNING person_id")
+
 # All kits with their site's fields (dna.kit_list), the person each belongs to (read through
 # person_id / private_id): their WikiTree ID, and the tester's name and sex, which are the
 # person's (first_name = given names, surname = surname at birth), and the person's tags. One
@@ -366,8 +379,9 @@ SELECT to_jsonb(x)::text FROM (
   SELECT p.wikitree_id, false, false, {given('p')}, p.last_name_birth, p.suffix, p.gender::text,
          {_date('birth_date')}, p.birth_place, {_date('death_date')}, p.death_place,
          p.is_living,
-         coalesce(o.father, f.wikitree_id), coalesce(o.mother, m.wikitree_id), NULL
+         coalesce(o.father, f.wikitree_id), coalesce(o.mother, m.wikitree_id), n.notes
   FROM wikitree.person p
+  LEFT JOIN wikitree.person_notes n ON n.person_id = p.id
   LEFT JOIN wikitree.person f ON f.id = p.father_id
   LEFT JOIN wikitree.person m ON m.id = p.mother_id
   LEFT JOIN wikitree.tree_parent_overrides o ON o.person_id = p.id
@@ -899,6 +913,12 @@ class Tree(Protocol):
     def delete_parent_override(self, wikitree_id: str) -> bool:
         """Remove a person's override; False if there was none."""
 
+    def set_person_notes(self, wikitree_id: str, notes: str) -> None:
+        """Add or replace the notes on someone in the WikiTree data (by exact WikiTree ID)."""
+
+    def delete_person_notes(self, wikitree_id: str) -> bool:
+        """Remove the notes on someone in the WikiTree data; False if there were none."""
+
     def person(self, wikitree_id: str) -> dict | None:
         """One person by exact WikiTree ID (private people first, then the WikiTree data), with a
         `children` list of WikiTree IDs; None if not in the tree."""
@@ -1126,6 +1146,12 @@ class _Base:
 
     def delete_parent_override(self, wikitree_id):
         return bool(self._rows(DELETE_OVERRIDE_SQL, {"wikitree_id": wikitree_id}))
+
+    def set_person_notes(self, wikitree_id, notes):
+        self._rows(SET_NOTES_SQL, {"wikitree_id": wikitree_id, "notes": notes})
+
+    def delete_person_notes(self, wikitree_id):
+        return bool(self._rows(DELETE_NOTES_SQL, {"wikitree_id": wikitree_id}))
 
     def person(self, wikitree_id):
         rows = self._rows(PERSON_SQL, {"wikitree_id": wikitree_id})

@@ -25,6 +25,8 @@ CHANGES = [(method, re.compile(path), label) for method, path, label in (
     ("PATCH", r"/kits/([^/]+)", "Edited DNA test {}"),
     ("DELETE", r"/kits/([^/]+)", "Deleted DNA test {}"),
     ("PATCH", r"/people/([^/]+)/tags", "Changed the tags of {}"),
+    ("PUT", r"/people/([^/]+)/notes", "Changed the notes on {}"),
+    ("DELETE", r"/people/([^/]+)/notes", "Changed the notes on {}"),
 )]
 
 

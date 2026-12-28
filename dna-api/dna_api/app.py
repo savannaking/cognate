@@ -575,6 +575,36 @@ def create_app(settings: Settings | None = None, tree: Tree | None = None) -> Fa
         w.writerow([who, ";".join(tags)])
         return csv_response(out.getvalue())
 
+    # ---- notes on a person --------------------------------------------------------------------
+
+    def notes_response(who: str, notes: str) -> Response:
+        out = io.StringIO()
+        csv.writer(out, lineterminator="\n").writerows([["wikitree_id", "notes"], [who, notes]])
+        return csv_response(out.getvalue())
+
+    @app.put("/people/{wikitree_id}/notes", operation_id="setPersonNotes")
+    def set_person_notes(wikitree_id: PrivateId, notes: Annotated[str, Query(min_length=1)]):
+        notes = notes.strip()
+        if not notes:
+            raise Problem(400, "Invalid parameter", "Notes can't be blank. deletePersonNotes removes them.")
+        p = find_person(wikitree_id)
+        if p["private"]:
+            private.update(p["wikitree_id"], {"notes": notes}, [])
+        else:
+            tree.set_person_notes(p["wikitree_id"], notes)
+        return notes_response(p["wikitree_id"], notes)
+
+    @app.delete("/people/{wikitree_id}/notes", operation_id="deletePersonNotes")
+    def delete_person_notes(wikitree_id: PrivateId):
+        p = find_person(wikitree_id)
+        if not p.get("notes"):
+            raise Problem(404, "No notes", f"There are no notes on {p['wikitree_id']}.")
+        if p["private"]:
+            private.update(p["wikitree_id"], {}, ["notes"])
+        else:
+            tree.delete_person_notes(p["wikitree_id"])
+        return {"deleted": p["wikitree_id"]}
+
     # ---- matches and segments -----------------------------------------------------------------
 
     @app.get("/kits/{ged_id}/matches", operation_id="getKitMatches")

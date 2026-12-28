@@ -117,6 +117,7 @@ def test_a_stand_in_becomes_the_real_profile(db, fetched):
     [kit] = db.kits()
     assert (kit["wikitree_id"], kit["tags"]) == ("Sample-10", ["Paternal"])
     assert db.one("SELECT before->>'notes' FROM wikitree.replaced_standins") == ("told by Mo",)
+    assert p["notes"] == "told by Mo"
     # saved as the dumps were
     assert db.one("SELECT count(*), min(marriage_date::text), min(date_precision::text) FROM marriage") == (1, "1900-05-01", "month")
     assert db.one("SELECT c.slug FROM person_category JOIN category c ON c.id = category_id WHERE person_id = 10") == ("Springfield",)

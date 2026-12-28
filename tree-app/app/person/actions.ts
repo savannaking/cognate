@@ -273,6 +273,24 @@ export async function tagPerson(_: FormState, f: FormData): Promise<FormState> {
   redirect(`/person/${encodeURIComponent(id)}`);
 }
 
+/** The private notes on a person, on WikiTree or not. Blank removes them. */
+export async function saveNotes(_: FormState, f: FormData): Promise<FormState> {
+  const id = text(f, "id"), notes = text(f, "notes");
+  try {
+    const path = `/people/${encodeURIComponent(id)}/notes`;
+    const p = await getPerson(id);
+    if (!p) throw new ApiError(404, "Person not found", `No person ${id}.`);
+    if (notes !== p.notes) {
+      await change(`Changed the notes on ${await nameOf(id)}`, () =>
+        api(path, notes ? { method: "PUT", query: { notes } } : { method: "DELETE" }));
+    }
+  } catch (e) {
+    return fail(e);
+  }
+  revalidatePath("/", "layout");
+  redirect(`/person/${encodeURIComponent(id)}`, RedirectType.replace);
+}
+
 /** Work out which ancestors this tester's shared segments came down through, and store it.
  *  Running it again replaces what this tester's kits contributed and leaves the rest. */
 export async function reconstructAncestors(_: FormState, f: FormData): Promise<FormState> {

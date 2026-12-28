@@ -42,8 +42,9 @@ to the WikiTree API.
   aren't here themselves, until there are none. That way nobody is fetched twice where lines meet,
   and a fetch that was cut off goes on from what is here. The private row is only a stand-in.
   When the profile arrives it is deleted, and its kits, tags and children move to the profile.
-  A parent entered on it that WikiTree lacks becomes a parent override. The row is kept as it was
-  in `wikitree.replaced_standins`, which is the only place its notes are then.
+  A parent entered on it that WikiTree lacks becomes a parent override. Its notes become
+  the notes on the profile (`wikitree.person_notes`). The row is kept as it was in
+  `wikitree.replaced_standins`.
 - **Somebody asks for a refresh**, of everyone in `wikitree.person` (`refreshWikiTree`) or of one
   person and their ancestors (`fetchPersonFromWikiTree`): `getPeople`, 200 at a time. Nothing is
   refreshed by itself. Parents newly given on

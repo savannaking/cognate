@@ -41,6 +41,8 @@ def test_a_request_without_one_names_itself(client, named):
     ("DELETE", "/tree-private/Tester-1", "Deleted Tester-1"),
     ("POST", "/tree-private/Tester-1/rename", "Changed the ID of Tester-1"),
     ("PATCH", "/people/Tester-1/tags", "Changed the tags of Tester-1"),
+    ("PUT", "/people/Tester-1/notes", "Changed the notes on Tester-1"),
+    ("DELETE", "/people/Tester-1/notes", "Changed the notes on Tester-1"),
     ("GET", "/tree-private", None),
     ("POST", "/people/Tester-1/reconstruct", None),
     ("POST", "/segments/import", None),

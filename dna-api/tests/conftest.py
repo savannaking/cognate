@@ -59,6 +59,7 @@ class FakeTree:
         self.private = {r["wikitree_id"]: dict(r) for r in PRIVATE}
         self.matches = {}        # (kit1, kit2) -> {total_cm, segs}
         self.overrides = {}      # tree_parent_overrides: wikitree_id -> row
+        self.notes = {}          # person_notes: wikitree_id -> notes
         self.unused_tags = []    # labels in dna.tags that no kit carries
         self.reconstructed = []  # dna.reconstruction_segments rows, with the ancestor's ID
         self.sides = []          # dna.segment_sides rows
@@ -182,6 +183,13 @@ class FakeTree:
     def delete_parent_override(self, wikitree_id):
         return self.overrides.pop(wikitree_id, None) is not None
 
+    def set_person_notes(self, wikitree_id, notes):
+        assert wikitree_id in DB
+        self.notes[wikitree_id] = notes
+
+    def delete_person_notes(self, wikitree_id):
+        return self.notes.pop(wikitree_id, None) is not None
+
     # one person (tree_person + WikiTree's dates)
     def person(self, wikitree_id):
         everyone = self._all()
@@ -198,7 +206,7 @@ class FakeTree:
                 "birth_date": None if priv else "1900-01-02", "birth_place": None,
                 "death_date": None, "death_place": None,
                 "is_living": bool(priv), "father": p.father or None, "mother": p.mother or None,
-                "notes": priv["notes"] if priv else None, "children": children}
+                "notes": priv["notes"] if priv else self.notes.get(wikitree_id), "children": children}
 
     # matches and segments: (kit1, kit2) -> {total_cm, segs}
     def kit_matches(self, ged_id):
@@ -445,6 +453,8 @@ class FakeTree:
         if choices.get("override"):
             o = choices["override"]
             self.set_parent_override(survivor, o.get("father"), o.get("mother"), o.get("note"))
+        if choices.get("notes"):
+            self.set_person_notes(survivor, choices["notes"])
         del self.private[duplicate]
         out = {"merge_id": 1, "merged_at": "2026-12-19 21:00:00+00", "kits": len(moved)}
         self.merge_log = getattr(self, "merge_log", []) + [dict(out, duplicate=duplicate, survivor=survivor,

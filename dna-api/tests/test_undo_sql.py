@@ -15,7 +15,8 @@ from test_merge_sql import SETUP
 URL = os.environ.get("DNA_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="DNA_TEST_DATABASE_URL not set")
 
-TABLES = [("wikitree.tree_private", "id"), ("wikitree.tree_parent_overrides", "person_id"), ("dna.kits", "kit_id"),
+TABLES = [("wikitree.tree_private", "id"), ("wikitree.tree_parent_overrides", "person_id"),
+          ("wikitree.person_notes", "person_id"), ("dna.kits", "kit_id"),
           ("dna.kits_gedmatch", "kit_id"), ("dna.matches", "match_id"), ("dna.segments", "segment_id"),
           ("dna.person_tags", "tag_id, person_id, private_id"), ("dna.ancestor_categories", "category_id"),
           ("dna.reconstructions", "reconstruction_id"), ("dna.reconstruction_segments", "segment_id"),
@@ -86,7 +87,7 @@ def test_delete_a_person(db):
 
 
 @pytest.mark.parametrize("surv, choices", [
-    ("Son-2", {"override": {"father": "Dad-1", "mother": None}}),
+    ("Son-2", {"override": {"father": "Dad-1", "mother": None}, "notes": "mine"}),
     ("Other-0001", {"private_set": {"birth_year": "1926", "father": "Dad-1"}, "categories": {"origin a": "duplicate"}}),
 ])
 def test_merge(db, surv, choices):
@@ -113,6 +114,18 @@ def test_edits_renames_tags_and_parents(db):
                    "INSERT INTO wikitree.tree_parent_overrides (person_id, father) VALUES (1, 'Sis-0002')",
                    "DELETE FROM dna.person_tags WHERE tag_id = 1",
                    "SELECT dna.place_kit(1, 'Son-2')")
+
+
+def test_notes_on_someone_from_wikitree(db):
+    out = there_and_back(db, "Changed the notes on Dad-1", "INSERT INTO wikitree.person_notes (person_id, notes) VALUES (1, 'a')")
+    assert out["people"] == ["Dad-1"]
+    db.execute("INSERT INTO wikitree.person_notes (person_id, notes) VALUES (1, 'a')")
+    there_and_back(db, "Changed", "UPDATE wikitree.person_notes SET notes = 'b'")
+    there_and_back(db, "Changed", "DELETE FROM wikitree.person_notes")
+    with change(db, "One") as c:
+        db.execute("UPDATE wikitree.person_notes SET notes = 'b'")
+    db.execute("UPDATE wikitree.person_notes SET notes = 'c'")
+    assert undo(db, c) == {"refused": "The note on Dad-1 has been changed since."}
 
 
 def test_adding_with_a_parent_is_one_change(db):

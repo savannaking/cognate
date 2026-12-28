@@ -1736,6 +1736,7 @@ paths:
             - haplogroups: what their kits reported, as Y:haplogroup / mt:haplogroup,
               separated by ';' (searchKits with wikitree_id has the kits).
             - tags: labels on the person (tagPerson), separated by ';'.
+            - notes: private notes on them (setPersonNotes), never on WikiTree.
             Any other blank cell means not known / not recorded.
           content:
             text/csv:
@@ -2163,7 +2164,8 @@ paths:
         values), any stored comparison between one's kits and the
         other's, warnings, `blocked` (why the merge is refused, or blank) and `needs_choice`
         (what mergePeople must be told: take= or keep=). A WikiTree survivor's own details come
-        from the WikiTree data, so only its parents are editable (as a parent override).
+        from the WikiTree data, so only its parents (as a parent override) and the
+        private notes on it are editable.
       parameters:
         - $ref: '#/components/parameters/merge_duplicate'
         - $ref: '#/components/parameters/merge_survivor'
@@ -2634,6 +2636,66 @@ paths:
         '503':
           $ref: '#/components/responses/TreeUnavailable'
 
+  /people/{wikitree_id}/notes:
+    put:
+      tags: [tree]
+      operationId: setPersonNotes
+      summary: Write the private notes on a person, replacing any there.
+      description: |
+        For anyone in the tree, the WikiTree data included: something to remember about them that
+        doesn't belong on WikiTree. The notes are kept only in this database and shown by
+        getPerson; they may be sensitive, so never copy them to WikiTree or anywhere else
+        unasked. All of the text is replaced: to add to it, read it first (getPerson) and
+        send both. A private person's notes are the same ones updatePrivatePerson sets.
+      parameters:
+        - $ref: '#/components/parameters/notes_person'
+        - name: notes
+          in: query
+          required: true
+          description: The notes, as plain text. Line breaks are kept.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: 'CSV: the header row and one row: wikitree_id,notes.'
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                wikitree_id,notes
+                Demo-2,Ask Tess before sharing
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+    delete:
+      tags: [tree]
+      operationId: deletePersonNotes
+      summary: Remove the private notes on a person.
+      parameters:
+        - $ref: '#/components/parameters/notes_person'
+      responses:
+        '200':
+          description: 'JSON: {"deleted": "<wikitree_id>"}.'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/TreeUnavailable'
+
   /tree-overrides:
     get:
       tags: [tree]
@@ -2880,6 +2942,14 @@ components:
       schema:
         $ref: '#/components/schemas/WikiTreeId'
       example: Tester-0001
+    notes_person:
+      name: wikitree_id
+      in: path
+      required: true
+      description: The person's WikiTree ID (real or made up), case-insensitive.
+      schema:
+        $ref: '#/components/schemas/WikiTreeId'
+      example: Demo-2
     override_id:
       name: wikitree_id
       in: path

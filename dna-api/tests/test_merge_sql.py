@@ -168,3 +168,8 @@ def test_merges_list(db):
     got = json.loads(run(db, MERGES_SQL, wikitree_id="Son-2")[0][0])
     assert [(m["duplicate"], m["survivor"]) for m in got] == [("Son-0001", "Son-2")]
     assert json.loads(run(db, MERGES_SQL, wikitree_id="Dad-1")[0][0]) == []
+
+
+def test_notes_go_to_a_wikitree_survivor(db):
+    db.execute("SELECT dna.merge_people('Son-0001', 'Son-2', '{\"notes\": \"from the kit\"}'::jsonb)")
+    assert one(db, "SELECT person_id, notes FROM wikitree.person_notes") == (2, "from the kit")

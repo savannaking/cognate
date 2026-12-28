@@ -107,9 +107,9 @@ class Merger:
         out = []
         for f, _, label in FIELDS:
             a, b = dup["fields"][f], surv["fields"][f]
-            # a WikiTree survivor's own fields come from the WikiTree data; only its parents can be set
-            # here (as a parent override)
-            editable = surv["private"] or f in PARENTS
+            # a WikiTree survivor's own fields come from the WikiTree data; only its parents
+            # (as a parent override) and the notes kept here can be set
+            editable = surv["private"] or f in PARENTS or f == "notes"
             if a == b:
                 status = "same"
             elif not a:
@@ -149,16 +149,12 @@ class Merger:
         elif surv["reconstruction"]:
             out.append(f"{sw}'s reconstruction predates the merge. Run it again after merging.")
         if not surv["private"]:
-            fix = [f for f in fields if not f["editable"] and f["status"] in ("conflict", "fill")
-                   and f["field"] != "notes"]
+            fix = [f for f in fields if not f["editable"] and f["status"] in ("conflict", "fill")]
             if fix:
                 out.append(f"{sw} is a WikiTree profile, so its own details come from the WikiTree data: "
                            + "; ".join(f"{f['label'].lower()} is {f['survivor'] or 'blank'} there, "
                                        f"{f['duplicate']} here" for f in fix)
                            + ". Change them on WikiTree if this one is right.")
-            if dup["fields"]["notes"]:
-                out.append(f"{dw}'s notes have nowhere to go on a WikiTree profile. They stay in "
-                           f"the merge record (listMerges); copy them to WikiTree if you need them.")
         return out
 
     # ---- the merge ---------------------------------------------------------------------------
@@ -211,10 +207,13 @@ class Merger:
             self.private._check_values(sw, check)        # parents exist, sexes fit, no loop
             values.update(check)
             choices["private_set"] = {k: (v if v != "" else None) for k, v in values.items()}
-        elif any(p in final for p in PARENTS):
-            parents = {p: final.get(p, pv["survivor"]["fields"][p]) for p in PARENTS}
-            self._check_parents(sw, parents)
-            choices["override"] = parents | {"note": f"merged {dw} into {sw}"}
+        else:
+            if "notes" in final:
+                choices["notes"] = final["notes"]
+            if any(p in final for p in PARENTS):
+                parents = {p: final.get(p, pv["survivor"]["fields"][p]) for p in PARENTS}
+                self._check_parents(sw, parents)
+                choices["override"] = parents | {"note": f"merged {dw} into {sw}"}
         result = self.tree.merge_people(dw, sw, choices)
         result.update(duplicate=dw, survivor=sw, warnings=pv["warnings"],
                       message=f"Merged {dw} into {sw}. Every row it changed is kept in the merge "

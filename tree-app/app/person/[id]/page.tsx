@@ -10,7 +10,7 @@ import TagPicker from "@/components/TagPicker";
 import { MinCmField, MinCmInput, MinCmProvider } from "@/components/MinCm";
 import { hasMatches, kitRef, kitTags, personKits, siteLabel } from "@/lib/kits";
 import { displayName, getCategories, getMarriages } from "@/lib/people";
-import { reconstructAncestors, tagPerson } from "../actions";
+import { reconstructAncestors, saveNotes, tagPerson } from "../actions";
 import { fetchPerson } from "../../wikitree/actions";
 
 type Params = Promise<{ id: string }>;
@@ -218,6 +218,15 @@ export default async function PersonPage({ params }: { params: Params }) {
             <p className="notes">{p.notes}</p>
           </section>
         )}
+
+        <details className="edit-box" key={p.notes}>
+          <summary>{p.notes ? "Edit notes" : "Add notes"}</summary>
+          <ActionForm action={saveNotes} submit="Save notes">
+            <input type="hidden" name="id" value={w} />
+            <label className="inline">Notes<textarea name="notes" rows={5} defaultValue={p.notes} /></label>
+            <p className="help">Private: kept only in this database{!priv && ", never on WikiTree"}. Leave it empty to remove them.</p>
+          </ActionForm>
+        </details>
 
         <details className="edit-box">
           <summary>Edit tags</summary>

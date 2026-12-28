@@ -8,7 +8,8 @@ marriages, WikiTree categories and the count on the home page are read from Post
   the private people together. A WikiTree ID goes straight to the profile.
 - **Profiles** (`/person/<id>`): parents, spouses, children, siblings, kits, haplogroups and
   tags. *Edit details* changes a private person's details and parents. For someone from WikiTree
-  only the parents can be changed, and that is recorded as a parent override.
+  only the parents can be changed, and that is recorded as a parent override. *Add notes* puts
+  private notes on anyone, people from WikiTree included; they are kept only here.
 - **Pedigree** (`/person/<id>/tree?g=6`): 3 to 8 generations. Someone who fills several places
   shows ×N.
 - **Relationships** (`/relationships`): every independent way two people are related, and how
